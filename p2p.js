@@ -150,6 +150,7 @@ const P2P = (() => {
 
   async function hostQR() {
     const mine = session;
+    stopQR();
     await camera();
     const pc = new RTCPeerConnection({ iceServers: [] }), dc = pc.createDataChannel('mabrawl');
     pending = pc;
@@ -179,6 +180,8 @@ const P2P = (() => {
       showCode(t('reply'), pack(pc.localDescription));
     });
   }
+  // offene, noch nicht verbundene Einladung verwerfen
+  function stopQR() { if (pending) pending.close(); pending = null; closeBox(); }
   function stop() {
     session++;
     for (const l of links) l.close();
@@ -188,5 +191,5 @@ const P2P = (() => {
     peer = guestLink = pending = null; links = [];
     closeBox();
   }
-  return { announce, joinNumber, hostQR, joinQR, send, stop, get hosting() { return !!local.room?.code; }, pack, unpack };
+  return { announce, joinNumber, hostQR, joinQR, send, stop, stopQR, get hosting() { return !!local.room?.code; }, pack, unpack };
 })();
