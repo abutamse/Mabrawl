@@ -135,6 +135,7 @@ button:disabled{opacity:.45}
   <h1 id="ltitle"></h1>
   <h2 id="linfo" style="font-size:20px"></h2>
   <table id="lplayers"></table>
+  <button class="small" id="addqr" data-i="addqr" hidden></button>
   <button class="big" id="go" data-i="start"></button>
   <button class="small" id="back" data-i="back"></button>
 </div></div>
@@ -163,6 +164,7 @@ const TXT = {
   help: ['Links laufen · rechts ziehen zum Zielen, tippen für Auto-Ziel', 'اليسار للمشي · اسحب يميناً للتصويب، اضغط للتصويب التلقائي'],
   choosemode: ['Modus wählen', 'اختر النمط'], joinroom: ['Raum beitreten', 'انضم إلى غرفة'], join: ['BEITRETEN', 'انضم'], makeroom: ['Raum machen (alle Figuren frei)', 'أنشئ غرفة (كل الشخصيات مفتوحة)'], create: ['RAUM MACHEN', 'أنشئ الغرفة'],
   joinqr: ['📷 Ohne Internet: QR-Code scannen', '📷 بدون إنترنت: امسح رمز QR'], createqr: ['📷 Raum ohne Internet (QR-Code)', '📷 غرفة بدون إنترنت (رمز QR)'],
+  addqr: ['➕ Noch einen Spieler scannen', '➕ امسح لاعباً آخر'],
   language: ['Sprache', 'اللغة'], yourname: ['Dein Name', 'اسمك'], done: ['Fertig', 'تم'], start: ['SPIEL STARTEN', 'ابدأ اللعبة'], again: ['NOCHMAL', 'مرة أخرى'], menu: ['Hauptmenü', 'القائمة الرئيسية'],
   daily: ['🎁 Täglicher Preis: 50 🪙', '🎁 الجائزة اليومية: 50 🪙'], dailydone: ['🎁 Morgen wieder', '🎁 عد غداً'], road: ['🏆 Trophäenstrahl', '🏆 طريق الكؤوس'], claim: ['Abholen', 'استلم'],
   level: ['Stufe', 'المستوى'], tap: ['antippen', 'اضغط'], info: ['ℹ️ Info', 'ℹ️ معلومات'], select: ['✅ Auswählen', '✅ اختر'], buy: ['🔓 Kaufen', '🔓 اشترِ'], training: ['🎯 Training', '🎯 تدريب'], poor: ['Nicht genug Münzen.', 'القطع النقدية لا تكفي.'],
@@ -183,6 +185,12 @@ const MODES_TXT = {
   ball: [['Funkenball', 'كرة القدم'], ['3v3 · Wer zuerst 2 Tore schießt', '3 ضد 3 · أول من يسجل هدفين']],
   knockout: [['K.O.', 'الضربة القاضية'], ['3v3 · Ohne Respawn, 2 Runden gewinnen', '3 ضد 3 · بلا عودة، اربحوا جولتين']],
   showdown: [['Überleben', 'البقاء'], ['8 Spieler · Jeder gegen jeden', '8 لاعبين · الكل ضد الكل']],
+  duo: [['Duo-Überleben', 'البقاء الثنائي'], ['4 Zweierteams · Partner kommt zurück', '4 فرق من اثنين · يعود شريكك']],
+  tresor: [['Tresorraub', 'سرقة الخزنة'], ['3v3 · Knackt den Tresor der Gegner', '3 ضد 3 · حطموا خزنة الخصم']],
+  kopfgeld: [['Sternenjagd', 'صيد النجوم'], ['3v3 · K.O. bringt Sterne', '3 ضد 3 · الإقصاء يمنح نجوماً']],
+  zone: [['Zonenkampf', 'السيطرة على المنطقة'], ['3v3 · Haltet die Mitte bis 100%', '3 ضد 3 · سيطروا على الوسط حتى 100%']],
+  abraeumen: [['Abräumen', 'الاكتساح'], ['3v3 · Zuerst 8 K.O.', '3 ضد 3 · أول من يصل 8 إقصاءات']],
+  boss: [['Bosskampf', 'قتال الزعيم'], ['3 gegen den Mega-Bot', '3 ضد الروبوت العملاق']],
   training: [['Training', 'تدريب'], ['', '']],
 };
 const modeName = k => MODES_TXT[k][0][L()];
@@ -269,7 +277,7 @@ function friendOptions() {
   $('fmode').value = m; $('ftheme').value = t; playerOptions();
 }
 function playerOptions() {
-  const list = $('fmode').value === 'showdown' ? [2, 3, 4, 5, 6, 7, 8] : [2, 4, 6];
+  const md = $('fmode').value, list = md === 'showdown' ? [2, 3, 4, 5, 6, 7, 8] : md === 'duo' ? [2, 4, 6, 8] : md === 'boss' ? [2, 3] : [2, 4, 6];
   $('fmax').innerHTML = list.map(n => `<option value="${n}">${n} ${tr('players')}</option>`).join('');
   $('fmax').value = list[list.length - 1];
 }
@@ -421,6 +429,7 @@ function onMsg(m) {
     $('ltitle').textContent = modeName(m.mode);
     $('linfo').textContent = (lastJoin.qr ? '' : `${tr('code')}: ${m.code} · `) + `${m.players.length}/${m.max}` + (m.theme >= 0 ? ` · ${tr('w' + m.theme)}` : '') + (m.host ? '' : ` · ${tr('waithost')}`);
     $('go').hidden = !m.host;
+    $('addqr').hidden = !(m.host && lastJoin.qr && m.players.length < m.max);
     $('lplayers').innerHTML = m.players.map(p => `<tr><td>${esc(p.name)}</td><td>${HEROES[p.hero].name}</td></tr>`).join('');
   } else if (m.t === 'start') {
     inLobby = false;
@@ -436,10 +445,10 @@ function onMsg(m) {
   else if (m.t === 'end' && G) {
     reward(m, G.mode);
     $('etitle').textContent = tr(m.result);
-    $('einfo').textContent = (G.mode === 'showdown' ? `${tr('place')} ${m.rank} · ` : '') + `${m.trophies >= 0 ? '+' : ''}${m.trophies} ${tr('trophies')}`;
+    $('einfo').textContent = (G.mode === 'showdown' || G.mode === 'duo' ? `${tr('place')} ${m.rank} · ` : '') + `${m.trophies >= 0 ? '+' : ''}${m.trophies} ${tr('trophies')}`;
     const el = $('etable'); el.innerHTML = '<div class="figs"></div><div class="figs"></div>';
     const same = p => p.team === G.team;
-    if (G.mode === 'showdown') { el.children[1].remove(); figures(el.children[0], m.stats, G.team, G.you, true); }
+    if (G.mode === 'showdown' || G.mode === 'duo') { el.children[1].remove(); figures(el.children[0], m.stats, G.team, G.you, true); }
     else { figures(el.children[0], m.stats.filter(same), G.team, G.you, true); figures(el.children[1], m.stats.filter(p => !same(p)), G.team, G.you, true); }
     G = null; sticks.clear(); keys.clear(); menuStats(); show('end');
   }
@@ -677,6 +686,13 @@ function frame(now) {
     box(ctx, X(x), Y(y), T + 1, T + 1, THEMES[G.theme].water);
     box(ctx, X(x + 0.15 + Math.sin(now / 600 + x * 3 + y) * 0.1), Y(y + 0.45), T * 0.55, T * 0.08, '#fff5');
   }
+  // Zone und Tresore
+  if (S.hz) { const [x, y, r] = S.hz; circle(ctx, X(x), Y(y), r * T, '#ffd83d33', 4); }
+  for (const [x, y, hp, team] of S.sf) {
+    box(ctx, X(x - 0.8), Y(y - 1.1), T * 1.6, T * 1.8, team === G.team ? '#3fa0ff' : '#ff5050', 4);
+    circle(ctx, X(x), Y(y - 0.2), T * 0.45, '#d5dbe6', 3); circle(ctx, X(x), Y(y - 0.2), T * 0.12, '#1a1230');
+    bar(X(x), Y(y - 1.5), T * 2, T * 0.2, hp, team === G.team ? '#4cff5c' : '#ff4a4a');
+  }
   // Minen und Flaechen
   for (const [x, y] of S.mi) { circle(ctx, X(x), Y(y), T * 0.2, '#333', 3); circle(ctx, X(x), Y(y), T * 0.07, '#ff4444'); }
   for (const [x, y, r, team] of S.z) { circle(ctx, X(x), Y(y), r * T, team === G.team ? '#4dff9a44' : '#ff555544'); }
@@ -718,7 +734,8 @@ function frame(now) {
     bar(sx, sy - T * 1.22, T * 1.15, T * 0.2, e.hp / e.maxhp, color);
     label(e.hp, sx, sy - T * 1.12, Math.max(9, T * 0.22));
     if (mine) for (let i = 0; i < 3; i++) { const f = Math.max(0, Math.min(1, S.me.ammo - i)); bar(sx + (i - 1) * T * 0.4, sy - T * 0.93, T * 0.34, T * 0.1, f, f >= 1 ? '#ffa126' : '#a86d22'); }
-    if (e.gems) { gem(sx + T * 0.8, sy - T * 1.15, T * 0.2); label(e.gems, sx + T * 0.8, sy - T * 0.75, T * 0.3); }
+    if (e.gems && G.mode === 'kopfgeld') label('★' + e.gems, sx + T * 0.8, sy - T * 1.1, T * 0.35, '#ffd83d');
+    else if (e.gems) { gem(sx + T * 0.8, sy - T * 1.15, T * 0.2); label(e.gems, sx + T * 0.8, sy - T * 0.75, T * 0.3); }
     const emo = G.emo[e.id]; if (emo && emo.t > 0) label(emo.v, sx, sy - T * 1.9, T * 0.8);
   }]);
   layer.sort((a, b) => a[0] - b[0]).forEach(l => l[1]());
@@ -768,9 +785,11 @@ function hud(S, dt) {
   const mine = G.team, other = 1 - mine, u = Math.max(14, Math.min(22, VW / 24)), top = 56;
   const mm = Math.floor(S.time / 60), ss = String(Math.floor(S.time % 60)).padStart(2, '0');
   label(`${mm}:${ss}`, VW / 2, top, u * 1.2);
-  if (G.mode === 'showdown') label(`${G.ents.size} ${tr('visible')}`, VW / 2, top + u * 1.5, u * 0.75, '#9dff8f');
+  if (G.mode === 'showdown' || G.mode === 'duo') label(`${G.ents.size} ${tr('visible')}`, VW / 2, top + u * 1.5, u * 0.75, '#9dff8f');
   else if (G.mode !== 'training') {
-    label(S.score[mine], VW / 2 - u * 4, top, u * 1.7, '#3fa0ff'); label(S.score[other], VW / 2 + u * 4, top, u * 1.7, '#ff4a4a');
+    const pc = ['tresor', 'zone', 'boss'].includes(G.mode) ? '%' : '';
+    if (G.mode === 'boss') label(`Mega-Bot ${S.score[0]}%`, VW / 2, top + u * 1.5, u, '#ff8a8a');
+    else { label(S.score[mine] + pc, VW / 2 - u * (pc ? 6 : 4), top, u * 1.7, '#3fa0ff'); label(S.score[other] + pc, VW / 2 + u * (pc ? 6 : 4), top, u * 1.7, '#ff4a4a'); }
     if (G.mode === 'knockout') label(`${tr('round')} ${S.round}`, VW / 2, top + u * 1.5, u * 0.8);
     if (S.hold) label(`${tr(S.hold.team === mine ? 'wewin' : 'theywin')} ${S.hold.t}`, VW / 2, top + u * 2, u * 1.2, S.hold.team === mine ? '#7fd4ff' : '#ff8a8a');
   }
@@ -828,7 +847,8 @@ $('createqr').onclick = () => create(true);
 $('joinqr').onclick = () => join({ how: 'join', qr: true });
 // Nach einem Freundesspiel zurueck zur Raumauswahl, sonst gleich neu
 $('again').onclick = () => lastJoin.how === 'solo' ? join(lastJoin) : show('friend');
-$('go').onclick = () => send({ t: 'go' });
+$('go').onclick = () => { P2P.stopQR(); send({ t: 'go' }); };
+$('addqr').onclick = () => P2P.hostQR();
 $('back').onclick = () => { quitGame(); home(); };
 $('tomenu').onclick = home;
 $('quit').onclick = () => { quitGame(); G = null; sticks.clear(); home(); };
