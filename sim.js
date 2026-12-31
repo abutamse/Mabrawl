@@ -46,7 +46,7 @@ const MODES = {
   zone:      { size: [25, 31], players: 6, teams: 2, time: 150 },
   abraeumen: { size: [25, 29], players: 6, teams: 2, time: 120 },
   duo:       { size: [39, 39], players: 8, teams: 4, time: 240 },
-  boss:      { size: [27, 31], players: 3, teams: 1, time: 150 },
+  boss:      { size: [27, 31], players: 3, teams: 1, time: 240 },
   training:  { size: [15, 17], players: 1, teams: 8, time: 3600 },
 };
 const INTRO = 3;
@@ -133,6 +133,8 @@ class Room {
       score: [0, 0], safes: [], hot: null, bossUnit: null, hold: null, spawnTimer: 3, gas: 0, ball: null, kickoff: 0, round: 1, roundPause: 0, snap: 0, intro: this.mode === 'training' ? 0 : INTRO });
     // Schwierigkeit nach den Pokalen der gewaehlten Figur
     this.level = Math.max(0, ...this.humans().map(p => [50, 100, 200, 300, 450, 600, 1000].filter(s => p.tr > s).length));
+    this.tier = Math.max(0, ...this.humans().map(p => p.wins || 0));
+    this.level = Math.min(7, this.level + Math.floor(this.tier / 3));
     let n0 = 0, n1 = 0;
     this.players.forEach((p, i) => {
       p.team = M.teams === 1 ? 0 : M.teams === 2 ? i % 2 : this.mode === 'duo' ? Math.floor(i / 2) : i;
@@ -144,13 +146,21 @@ class Room {
     });
     if (this.mode === 'ball') this.resetBall();
     if (this.mode === 'tresor') {
-      this.safes = [0, 1].map(team => ({ id: nextId++, team, x: this.W / 2, y: team === 0 ? this.H - 6.5 : 6.5, hp: 30000, max: 30000 }));
+      this.safes = [0, 1].map(team => ({ id: nextId++, team, x: this.W / 2, y: team === 0 ? this.H - 6.5 : 6.5, hp: 45000 + 5000 * this.tier, max: 45000 + 5000 * this.tier, cd: 1,
+        gun: { team, name: 'Tresor', cubes: 0, boost: 1 + 0.08 * this.tier, sup: 0, kills: 0, hero: 'nele' } }));
       this.score = [100, 100];
     }
-    if (this.mode === 'zone') this.hot = { x: this.W / 2, y: this.H / 2, r: 3.5, p: [0, 0] };
+    if (this.mode === 'zone') this.hot = { x: this.W / 2, y: this.H / 2, r: 1.7, p: [0, 0] };
     if (this.mode === 'boss') {
-      const b = Object.assign(newPlayer('Mega-Bot', 'brocken', null), { team: 1, spawn: { x: this.W / 2, y: 4 }, big: { hp: 35000 + 20000 * this.players.length, size: 2.2 }, kills: 0, deaths: 0, cubes: 0, gems: 0, stars: 0, sup: 0, gadgets: 0 });
+      const b = Object.assign(newPlayer('Mega-Bot', 'brocken', null), { team: 1, spawn: { x: this.W / 2, y: 4 }, big: { hp: Math.round((45000 + 28000 * this.players.length) * (1 + 0.1 * this.tier)), size: 2.2 }, kills: 0, deaths: 0, cubes: 0, gems: 0, stars: 0, sup: 0, gadgets: 0 });
       this.respawn(b); b.shield = 0; this.players.push(b); this.bossUnit = b; this.score = [100, 0];
+      b.boost = 0.8 + 0.06 * this.tier; this.wave = 12;
+      // Helfer des Bosses: liegen bereit und kommen in Wellen
+      for (let n = 0; n < Math.min(8, 4 + Math.floor(this.tier / 2)); n++) {
+        const ranged = n % 2 === 1;
+        this.players.push(Object.assign(newPlayer(ranged ? 'Schütze' : 'Schläger', ranged ? 'nele' : 'flitz', null), { team: 1, spawn: { x: this.W / 2, y: 4 },
+          mini: { hp: 1200 + 200 * this.tier, size: 0.75, ranged }, boost: 0.7 + 0.07 * this.tier, dead: 1e9, kills: 0, deaths: 0, cubes: 0, gems: 0, stars: 0, sup: 0, gadgets: 0, x: 0, y: 0, queue: [] }));
+      }
     }
     if (this.mode === 'showdown' || this.mode === 'duo') {
       for (let n = 0; n < 16; n++) {
@@ -166,10 +176,10 @@ class Room {
     }
     const theme = this.theme >= 0 ? this.theme : Math.floor(rnd(0, 4)); // fuer alle gleich
     for (const p of this.humans()) p.conn.send({ t: 'start', you: p.id, team: p.team, mode: this.mode, W: this.W, H: this.H, map: this.map,
-      theme, intro: this.intro, players: this.players.map(q => ({ id: q.id, name: q.name, hero: q.hero, team: q.team, size: (q.dummy || q.big || {}).size })) });
+      theme, intro: this.intro, players: this.players.map(q => ({ id: q.id, name: q.name, hero: q.hero, team: q.team, size: (q.dummy || q.big || q.mini || {}).size, mini: !!q.mini })) });
   }
   respawn(p) {
-    const H = HEROES[p.hero], hp = p.dummy ? p.dummy.hp : p.big ? p.big.hp : Math.round(H.hp * (p.boost || 1));
+    const H = HEROES[p.hero], hp = p.dummy ? p.dummy.hp : p.big ? p.big.hp : p.mini ? p.mini.hp : Math.round(H.hp * (p.boost || 1));
     Object.assign(p, { x: p.spawn.x, y: p.spawn.y, maxhp: hp, hp, ammo: 3, dead: 0, shield: 2, slow: 0, sprint: 0,
       lastHit: -9, lastShot: -9, stun: 0, invis: 0, dot: null, dash: null, mx: 0, my: 0, dir: p.team === 1 ? Math.PI / 2 : -Math.PI / 2, queue: [], cd: 0, leap: null, kx: 0, ky: 0, think: 0, lastGadget: -9 });
   }
@@ -218,7 +228,7 @@ class Room {
       this.score[team] += q.stars; if (by) by.stars = Math.min(7, by.stars + 1); q.stars = 2;
     }
     if (this.mode === 'abraeumen') this.score[by ? by.team : 1 - q.team]++;
-    if (this.mode === 'boss') q.dead = q.big ? 1e9 : 8;
+    if (this.mode === 'boss') q.dead = q.big || q.mini ? 1e9 : 4;
     if (this.mode === 'duo') {
       const mate = this.players.find(o => o !== q && o.team === q.team);
       q.dead = mate && !mate.dead ? 10 : 1e9;
@@ -371,8 +381,35 @@ class Room {
     if (this.time > (p.stomp || 3) && d < 3.5) { p.stomp = this.time + 3; this.nova(p, 3.5, 900 + 120 * this.level, 0.3); }
     if (this.time > (p.ring || 4)) {
       p.ring = this.time + 3.5 - this.level * 0.2; p.lastShot = this.time;
-      for (let i = 0; i < 10; i++) this.bullet(p, i * Math.PI / 5 + this.time, { dmg: 500, range: 9, speed: 7, size: 0.35 });
+      for (let i = 0; i < 12; i++) this.bullet(p, i * Math.PI / 6 + this.time, { dmg: 550, range: 10, speed: 7, size: 0.35 });
     }
+    // Unter halbem Leben wird er wuetend: Meteore auf die Spieler
+    if (p.hp < p.maxhp / 2 && this.time > (p.meteor || 0)) {
+      p.meteor = this.time + 4;
+      for (const q of this.enemies(p.team)) this.bombs.push({ owner: p, team: p.team, sx: p.x, sy: p.y, tx: q.x, ty: q.y, t: 0, dur: 1.2, dmg: 900 * this.power(p), rad: 1.5 });
+    }
+  }
+  // Kleine Roboter: Schlaeger hauen aus der Naehe, Schuetzen schiessen
+  miniBot(p) {
+    const foe = this.enemies(p.team).filter(q => this.sees(p.team, q)).sort((a, b) => dist(p, a) - dist(p, b))[0];
+    p.mx = p.my = 0;
+    if (!foe) return;
+    const d = dist(p, foe), step = this.nextStep(p, foe), l = Math.hypot(step.x - p.x, step.y - p.y) || 1;
+    if (d > (p.mini.ranged ? 5 : 0.9)) { p.mx = (step.x - p.x) / l; p.my = (step.y - p.y) / l; }
+    if (this.time < (p.hit || 0) || p.stun > 0) return;
+    if (p.mini.ranged && d < 6.5) { p.hit = this.time + 1.5; p.lastShot = this.time; this.bullet(p, Math.atan2(foe.y - p.y, foe.x - p.x), { dmg: 320, range: 7, speed: 9, k: 'turret' }); }
+    else if (!p.mini.ranged && d < 1.3) { p.hit = this.time + 0.9; this.damage(foe, 420 * this.power(p), p); }
+  }
+  spawnWave(dt) {
+    if ((this.wave -= dt) > 0) return;
+    this.wave = Math.max(8, 18 - this.tier * 0.8);
+    const b = this.bossUnit;
+    this.players.filter(p => p.mini && p.dead).slice(0, 2 + Math.floor(this.tier / 4)).forEach((p, i) => {
+      p.spawn = { x: b.x, y: b.y };
+      for (let n = 0; n < 8; n++) { const x = b.x + Math.cos(n + i * 3) * 2.5, y = b.y + Math.sin(n + i * 3) * 2.5; if (!this.blocked(x, y, R)) { p.spawn = { x, y }; break; } }
+      this.respawn(p); p.shield = 0.5;
+      this.events.push({ e: 'gadget', x: p.x, y: p.y });
+    });
   }
   bot(p) {
     const H = HEROES[p.hero], superRange = H.super === 'leap' ? 7 : H.range;
@@ -385,7 +422,7 @@ class Room {
     if (this.mode === 'kristall') goal = p.gems >= 6 ? p.spawn : near(this.items) || { x: this.W / 2, y: this.H / 2 };
     else if (this.mode === 'ball') goal = this.ball.owner === p.id ? { x: this.W / 2, y: p.team === 0 ? 1 : this.H - 1 } : this.ball;
     else if (this.mode === 'tresor') goal = foe && fd < 5 ? foe : this.safes[1 - p.team];
-    else if (this.mode === 'zone') goal = foe && fd < 4 ? foe : { x: this.hot.x + (p.id % 3 - 1), y: this.hot.y };
+    else if (this.mode === 'zone') goal = foe && fd < 4 ? foe : { x: this.hot.x + (p.id % 3 - 1) * 0.8, y: this.hot.y };
     else if (this.mode === 'boss') goal = this.bossUnit;
     else if (this.mode === 'showdown' || this.mode === 'duo') {
       const limit = this.gas + 2, inGas = p.x < limit || p.y < limit || p.x > this.W - limit || p.y > this.H - limit;
@@ -418,6 +455,7 @@ class Room {
       }
       if (p.dummy) { p.mx = p.my = 0; }
       else if (p.big) this.bossBot(p);
+      else if (p.mini) this.miniBot(p);
       else if (!p.conn) this.bot(p);
       else if (p.input) { p.mx = p.input.x; p.my = p.input.y; }
       p.cd -= dt; p.shield = Math.max(0, p.shield - dt); p.slow = Math.max(0, p.slow - dt); p.sprint = Math.max(0, p.sprint - dt);
@@ -449,7 +487,7 @@ class Room {
         continue;
       }
       if (p.stun > 0) continue;
-      const sp = (p.big ? 3 : HEROES[p.hero].speed) * (p.slow ? 0.55 : 1) * (p.sprint ? 1.4 : 1);
+      const sp = (p.big ? 3 : p.mini ? (p.mini.ranged ? 2.3 : 3.1) : HEROES[p.hero].speed) * (p.slow ? 0.55 : 1) * (p.sprint ? 1.4 : 1);
       if (p.mx || p.my) p.dir = Math.atan2(p.my, p.mx);
       this.move(p, (p.mx * sp + p.kx) * dt, (p.my * sp + p.ky) * dt);
       p.kx *= 0.85; p.ky *= 0.85;
@@ -480,7 +518,7 @@ class Room {
           } else return false;
         }
         for (const q of this.players) {
-          if (q.dead || q.leap || q === s.owner || s.hits.has(q) || dist(s, q) > R * (q.dummy || q.big || { size: 1 }).size + s.size) continue;
+          if (q.dead || q.leap || q === s.owner || s.hits.has(q) || dist(s, q) > R * (q.dummy || q.big || q.mini || { size: 1 }).size + s.size) continue;
           if (q.team === s.team) {
             if (!s.heal) continue;
             q.hp = Math.min(q.maxhp, q.hp + s.heal); this.events.push({ e: 'heal', x: q.x, y: q.y, v: s.heal });
@@ -538,6 +576,16 @@ class Room {
       }
       return z.t > 0;
     });
+    // Tresore schiessen selbst auf Gegner in der Naehe
+    for (const o of this.safes) {
+      o.cd -= dt;
+      const foe = this.enemies(o.team).filter(q => dist(o, q) < 7.5).sort((a, b) => dist(o, a) - dist(o, b))[0];
+      if (!foe || o.cd > 0) continue;
+      o.cd = 0.8;
+      Object.assign(o.gun, { x: o.x, y: o.y });
+      const a = Math.atan2(foe.y - o.y, foe.x - o.x);
+      for (const off of [-0.14, 0, 0.14]) this.bullet(o.gun, a + off, { dmg: 320, range: 8, speed: 10, size: 0.22, k: 'turret', pierce: false });
+    }
     for (const t of this.turrets) {
       t.cd -= dt; t.hp -= 60 * dt;
       if (t.fly) {
@@ -636,6 +684,7 @@ class Room {
     }
     if (this.mode === 'boss') {
       const b = this.bossUnit;
+      this.spawnWave(dt);
       this.score = [Math.ceil(Math.max(0, b.hp) / b.maxhp * 100), 0];
       if (b.dead) return this.finish(0);
       if (left <= 0) return this.finish(1);
@@ -679,7 +728,7 @@ class Room {
     for (const p of this.humans()) {
       const result = this.mode === 'showdown' ? (p.rank <= 4 ? 'win' : 'loss') : this.mode === 'duo' ? (p.rank <= 2 ? 'win' : 'loss') : winner < 0 ? 'draw' : winner === p.team ? 'win' : 'loss';
       const trophies = this.mode === 'showdown' ? [3, 2, 1, 0, -1, -2, -2, -2][p.rank - 1] : this.mode === 'duo' ? [3, 1, -1, -2][p.rank - 1] : { win: 3, draw: 0, loss: -2 }[result];
-      p.conn.send({ t: 'end', result, rank: p.rank, trophies, friend: !!this.code, stats: this.players.map(q => ({ name: q.name, hero: q.hero, team: q.team, kills: q.kills, deaths: q.deaths, id: q.id })).filter(q => q.team !== 9), kills: p.kills });
+      p.conn.send({ t: 'end', result, rank: p.rank, trophies, friend: !!this.code, stats: this.players.map(q => ({ name: q.name, hero: q.hero, team: q.team, kills: q.kills, deaths: q.deaths, id: q.id, mini: !!q.mini })).filter(q => q.team !== 9 && !q.mini), kills: p.kills });
       p.conn.room = null;
     }
     rooms.delete(this.key);
@@ -752,6 +801,7 @@ function onMessage(conn, m) {
     }
     conn.player = newPlayer(String(m.name || 'Spieler').replace(/[<>&]/g, '').slice(0, 12) || 'Spieler', hero, conn);
     conn.player.tr = room.code ? 0 : num(m.tr);
+    conn.player.wins = clamp(num((m.allwins || {})[room.mode]) | 0, 0, 30);
     conn.player.boost = 1 + (room.code ? 0 : clamp(num(m.lvl) | 0, 1, 10) - 1) * 0.08;
     conn.room = room; room.players.push(conn.player);
     return room.lobbyInfo();
