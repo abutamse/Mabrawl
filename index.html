@@ -164,6 +164,7 @@ const TXT = {
   help: ['Links laufen · rechts ziehen zum Zielen, tippen für Auto-Ziel', 'اليسار للمشي · اسحب يميناً للتصويب، اضغط للتصويب التلقائي'],
   choosemode: ['Modus wählen', 'اختر النمط'], joinroom: ['Raum beitreten', 'انضم إلى غرفة'], join: ['BEITRETEN', 'انضم'], makeroom: ['Raum machen (alle Figuren frei)', 'أنشئ غرفة (كل الشخصيات مفتوحة)'], create: ['RAUM MACHEN', 'أنشئ الغرفة'],
   joinqr: ['📷 Ohne Internet: QR-Code scannen', '📷 بدون إنترنت: امسح رمز QR'], createqr: ['📷 Raum ohne Internet (QR-Code)', '📷 غرفة بدون إنترنت (رمز QR)'],
+  wins: ['Siege', 'انتصارات'],
   addqr: ['➕ Noch einen Spieler scannen', '➕ امسح لاعباً آخر'],
   language: ['Sprache', 'اللغة'], yourname: ['Dein Name', 'اسمك'], done: ['Fertig', 'تم'], start: ['SPIEL STARTEN', 'ابدأ اللعبة'], again: ['NOCHMAL', 'مرة أخرى'], menu: ['Hauptmenü', 'القائمة الرئيسية'],
   daily: ['🎁 Täglicher Preis: 50 🪙', '🎁 الجائزة اليومية: 50 🪙'], dailydone: ['🎁 Morgen wieder', '🎁 عد غداً'], road: ['🏆 Trophäenstrahl', '🏆 طريق الكؤوس'], claim: ['Abholen', 'استلم'],
@@ -308,7 +309,7 @@ function cards() {
   for (const k of Object.keys(MODES_TXT)) {
     if (k === 'training') continue;
     const d = document.createElement('div'); d.className = 'card' + (k === mode ? ' sel' : '');
-    d.innerHTML = `<b>${modeName(k)}</b>${MODES_TXT[k][1][L()]}`;
+    d.innerHTML = `<b>${modeName(k)}</b>${MODES_TXT[k][1][L()]}${(P.w || {})[k] ? `<br>🔥 ${tr('wins')}: ${P.w[k]}` : ''}`;
     d.onclick = () => { mode = k; store.set('mode', k); sound('click'); cards(); };
     $('modes').append(d);
   }
@@ -317,6 +318,7 @@ function cards() {
 let played = null;
 function reward(m, md) {
   if (md === 'training') return;
+  if (m.result === 'win') { P.w = P.w || {}; P.w[md] = (P.w[md] || 0) + 1; }
   const b = P.b[played]; // nicht freigeschaltete Figur: nur Muenzen und Aufgaben
   if (b) b.t = Math.max(0, b.t + m.trophies); else m.trophies = 0;
   P.c += m.result === 'win' ? 20 : 5;
@@ -414,7 +416,7 @@ function join(o) {
   lastJoin = o;
   const h = o.hero || hero, own = P.b[h];
   played = h;
-  const msg = { t: 'join', ...o, name: $('name').value, hero: h, tr: own ? own.t : 0, lvl: own ? own.l : 1 };
+  const msg = { t: 'join', ...o, allwins: P.w || {}, name: $('name').value, hero: h, tr: own ? own.t : 0, lvl: own ? own.l : 1 };
   offline = o.how === 'solo' || o.how === 'create';
   if (o.how === 'join') return o.qr ? P2P.joinQR(msg) : P2P.joinNumber(String(o.room).replace(/\D/g, ''), msg);
   inLobby = true; send(msg);
@@ -436,7 +438,7 @@ function onMsg(m) {
     G = { ...m, s: null, ents: new Map(), shots: new Map(), fx: [], shake: 0, cam: null, emo: {}, banner: modeName(m.mode), bannerT: 2, roster: new Map(m.players.map(p => [p.id, p])), feed: [] };
     ground = null; resize(); sound('super');
     if (m.intro) {
-      const all = m.players, mine = all.filter(p => p.team === m.team), foes = all.filter(p => p.team !== m.team);
+      const all = m.players.filter(p => !p.mini), mine = all.filter(p => p.team === m.team), foes = all.filter(p => p.team !== m.team);
       $('vtitle').textContent = modeName(m.mode);
       figures($('vtop'), foes, m.team, m.you); figures($('vbot'), mine, m.team, m.you);
       show('vs'); const game = G; setTimeout(() => { if (G === game) show(''); }, m.intro * 1000);
