@@ -159,7 +159,7 @@ class Room {
       if (M.teams <= 2) p.spawn = this.spawns[p.team === 0 ? n0++ : 3 + n1++];
       else if (this.mode === 'duo') { const s = this.spawns[p.team * 2]; p.spawn = { x: s.x + (i % 2) * 1.2, y: s.y }; }
       else p.spawn = this.spawns[Math.floor(i * 8 / this.players.length)];
-      Object.assign(p, { kills: 0, deaths: 0, cubes: 0, gems: 0, stars: 2, sup: 0, gadgets: 3, rank: 0, hc: 0, hyper: 0 });
+      Object.assign(p, { kills: 0, deaths: 0, cubes: 0, gems: 0, stars: 2, sup: 0, gadgets: 3, rank: 0, hc: 0, hyper: 0, gfx: 0, lastGadget: -99 });
       this.respawn(p);
     });
     if (this.mode === 'ball') this.resetBall();
@@ -199,7 +199,7 @@ class Room {
   respawn(p) {
     const H = HEROES[p.hero], hp = p.dummy ? p.dummy.hp : p.big ? p.big.hp : p.mini ? p.mini.hp : Math.round(H.hp * (p.boost || 1));
     Object.assign(p, { x: p.spawn.x, y: p.spawn.y, maxhp: hp, hp, ammo: 3, dead: 0, shield: 2, slow: 0, sprint: 0,
-      lastHit: -9, lastShot: -9, stun: 0, invis: 0, dot: null, dash: null, mx: 0, my: 0, dir: p.team === 1 ? Math.PI / 2 : -Math.PI / 2, queue: [], cd: 0, leap: null, kx: 0, ky: 0, think: 0, lastGadget: -9 });
+      lastHit: -9, lastShot: -9, stun: 0, invis: 0, dot: null, dash: null, mx: 0, my: 0, dir: p.team === 1 ? Math.PI / 2 : -Math.PI / 2, queue: [], cd: 0, leap: null, kx: 0, ky: 0, think: 0, gfx: 0 });
   }
   resetBall() { this.ball = { x: this.W / 2, y: this.H / 2, vx: 0, vy: 0, owner: 0, lock: 0 }; }
   tile(x, y) {
@@ -236,7 +236,7 @@ class Room {
     q.hp -= amount; q.lastHit = this.time;
     this.events.push({ e: 'hit', x: q.x, y: q.y, v: Math.round(amount) });
     if (by && by !== q) by.sup = Math.min(100, by.sup + amount / 45);
-    if (by && by !== q && by.hasHyp && !(by.hyper > 0)) by.hc = Math.min(100, (by.hc || 0) + amount / 90);
+    if (by && by !== q && by.hasHyp && !(by.hyper > 0)) by.hc = Math.min(100, (by.hc || 0) + amount / 200);
     if (q.hp <= 0) this.kill(q, by);
   }
   kill(q, by) {
@@ -296,6 +296,7 @@ class Room {
     this.events.push({ e: isSuper ? 'super' : 'shoot', x: p.x, y: p.y, k: p.hero });
     const salvo = (n, gap, fn) => { for (let i = 0; i < n; i++) p.queue.push({ at: this.time + i * gap, fn: () => fn(i) }); };
     const fan = (n, step, o) => { for (let i = 0; i < n; i++) this.bullet(p, a + (i - (n - 1) / 2) * step, o); };
+    if (isSuper && p.hyper > 0) this.nova(p, 3, 500 * this.power(p), 0.4);
     const dd = clamp(frac, 0.15, 1) * range, tx = p.x + Math.cos(a) * dd, ty = p.y + Math.sin(a) * dd;
     const lob = (x, y, dmg, rad, extra) => this.bombs.push(Object.assign({ owner: p, team: p.team, sx: p.x, sy: p.y, tx: x, ty: y, t: 0, dur: 0.8, dmg: dmg * this.power(p), rad }, extra));
     const zone = (r, t, heal, dps) => this.zones.push({ owner: p, team: p.team, x: tx, y: ty, r, t, heal, dps: dps * this.power(p) });
@@ -358,20 +359,20 @@ class Room {
   }
   hyper(p) {
     if (p.dead || this.intro > 0 || !p.hasHyp || p.hc < 100) return;
-    p.hc = 0; p.hyper = 5;
+    p.hc = 0; p.hyper = 8;
     this.events.push({ e: 'super', x: p.x, y: p.y, k: p.hero });
   }
   gadget(p) {
-    if (p.dead || this.intro > 0 || p.gadgets < 1 || (p.conn && !p.hasGad) || this.time - (p.lastGadget || -9) < 4) return;
-    p.gadgets--; p.lastGadget = this.time;
+    if (p.dead || this.intro > 0 || (p.conn && !p.hasGad) || this.time - (p.lastGadget ?? -99) < 20) return;
+    p.lastGadget = this.time; p.gfx = 3;
     const g = HEROES[p.hero].gfx;
-    if (g.sprint) p.sprint = g.sprint;
-    if (g.invis) p.invis = g.invis;
+    if (g.sprint) p.sprint = g.sprint * 2;
+    if (g.invis) p.invis = g.invis * 2;
     if (g.heal) p.hp = Math.min(p.maxhp, p.hp + p.maxhp * g.heal);
     if (g.ammo) p.ammo = Math.min(3, p.ammo + g.ammo);
     if (g.sup) p.sup = Math.min(100, p.sup + g.sup);
     if (g.nova) this.nova(p, g.nova[0], g.nova[1] * this.power(p), g.nova[2]);
-    if (g.shield) p.shield = g.shield;
+    if (g.shield) p.shield = g.shield * 2;
     this.events.push({ e: 'gadget', x: p.x, y: p.y });
   }
   autoAim(p) {
@@ -487,6 +488,7 @@ class Room {
       else if (!p.conn) this.bot(p);
       else if (p.input) { p.mx = p.input.x; p.my = p.input.y; }
       p.hyper = Math.max(0, (p.hyper || 0) - dt); p.cd -= dt; p.shield = Math.max(0, p.shield - dt); p.slow = Math.max(0, p.slow - dt); p.sprint = Math.max(0, p.sprint - dt);
+      p.gfx = Math.max(0, (p.gfx || 0) - dt);
       p.stun = Math.max(0, p.stun - dt); p.invis = Math.max(0, p.invis - dt);
       if (p.dot) {
         p.hp -= p.dot.dps * dt; p.dot.t -= dt; p.lastHit = this.time;
@@ -769,8 +771,8 @@ class Room {
       const vis = this.players.filter(q => !q.dead && this.sees(me.team, q));
       me.conn.send({ t: 's', time: r(Math.max(0, MODES[this.mode].time - this.time)), score: this.score, gas: r(this.gas), round: this.round,
         hold: this.hold && { team: this.hold.team, t: Math.ceil(this.hold.t) },
-        p: vis.map(p => [p.id, r(p.x), r(p.y), Math.round(p.hp), p.maxhp, r(p.dir), this.mode === 'kopfgeld' ? p.stars : p.gems || p.cubes, p.shield > 0 ? 1 : 0, p.leap ? r(Math.sin(Math.PI * Math.min(1, p.leap.t))) : 0, this.tile(p.x, p.y) === 2 || p.invis > 0 ? 1 : 0, p.stun > 0 ? 1 : 0]),
-        me: { ammo: r(me.ammo), sup: Math.floor(me.sup), gad: me.hasGad ? me.gadgets : -1, hc: me.hasHyp ? Math.floor(me.hc || 0) : -1, hy: me.hyper > 0, dead: me.dead > 100 ? -1 : r(Math.max(0, me.dead)),
+        p: vis.map(p => [p.id, r(p.x), r(p.y), Math.round(p.hp), p.maxhp, r(p.dir), this.mode === 'kopfgeld' ? p.stars : p.gems || p.cubes, p.shield > 0 ? 1 : 0, p.leap ? r(Math.sin(Math.PI * Math.min(1, p.leap.t))) : 0, this.tile(p.x, p.y) === 2 || p.invis > 0 ? 1 : 0, p.stun > 0 ? 1 : 0, r(p.hyper || 0), r(p.gfx || 0)]),
+        me: { ammo: r(me.ammo), sup: Math.floor(me.sup), gad: me.hasGad ? Math.max(0, Math.ceil(20 - (this.time - (me.lastGadget ?? -99)))) : -1, hc: me.hasHyp ? Math.floor(me.hc || 0) : -1, hy: r(me.hyper || 0), dead: me.dead > 100 ? -1 : r(Math.max(0, me.dead)),
           speed: HEROES[me.hero].speed * (me.slow ? 0.55 : 1) * (me.sprint ? 1.4 : 1) * (me.hyper > 0 ? 1.2 : 1) },
         s: this.shots.map(s => [s.id, r(s.x), r(s.y), s.k, s.size, s.team]),
         b: this.bombs.map(b => [r(b.sx), r(b.sy), r(b.tx), r(b.ty), r(b.t / b.dur), b.rad, b.team]),
@@ -831,7 +833,7 @@ function onMessage(conn, m) {
     conn.player = newPlayer(String(m.name || 'Spieler').replace(/[<>&]/g, '').slice(0, 12) || 'Spieler', hero, conn);
     conn.player.tr = room.code ? 0 : num(m.tr);
     conn.player.wins = clamp(num((m.allwins || {})[room.mode]) | 0, 0, 30);
-    conn.player.boost = 1 + (room.code ? 0 : clamp(num(m.lvl) | 0, 1, 10) - 1) * 0.08;
+    conn.player.boost = 1 + (clamp(num(m.lvl) | 0, 1, 10) - 1) * 0.08;
     conn.player.hasGad = !!m.gad; conn.player.hasHyp = !!m.hyp;
     conn.room = room; room.players.push(conn.player);
     return room.lobbyInfo();
