@@ -1,4 +1,5 @@
-// Mit Freund spielen ohne eigenen Server: ein Geraet ist Gastgeber, die anderen verbinden sich direkt (WebRTC).
+// Gruppe ohne eigenen Server: ein Geraet ist Gastgeber, die anderen verbinden sich direkt (WebRTC).
+// Die Gruppe bleibt nach jedem Spiel bestehen, bis jemand geht oder rausgeworfen wird.
 // Mit Internet: Raumnummer (PeerJS vermittelt). Ohne Internet: QR-Codes, die man sich gegenseitig scannt.
 'use strict';
 const P2P = (() => {
@@ -24,29 +25,128 @@ const P2P = (() => {
     s.onload = () => { s.dataset.ok = 1; ok(); }; s.onerror = () => { s.remove(); fail(); }; document.head.append(s);
   });
 
-  let peer = null, links = [], pending = null, guestLink = null, stream = null, session = 0;
+  let peer = null, pending = null, link = null, stream = null, session = 0, nextMember = 1;
+  // role: null (allein), 'host', 'guest'. list enthaelt alle Mitglieder, beim Gastgeber zusaetzlich die Verbindungen
+  const S = { role: null, code: '', qr: false, you: 0, list: [], settings: { mode: 'kristall', theme: -1, together: true } };
+  let members = []; // nur Gastgeber: {id, ch, info, ready, pc}
+  const changed = () => partyChanged();
+  const raw = (ch, o) => { if (ch && ch.isOpen()) ch.send(JSON.stringify(o)); };
+  const clean = i => ({
+    name: String((i && i.name) || 'Spieler').replace(/[<>&]/g, '').slice(0, 12) || 'Spieler',
+    hero: i && Object.hasOwn(SIM.HEROES, i.hero) ? i.hero : 'nele',
+    allwins: (i && typeof i.allwins === 'object' && i.allwins) || {},
+  });
 
-  // ----- Gastgeber: jede Verbindung ist fuer die Spiellogik ein weiterer Spieler -----
-  function accept(channel) {
-    const player = { room: null, player: null, send: o => { if (channel.isOpen()) channel.send(JSON.stringify(o)); } };
-    channel.onData = text => {
+  // ----- Gastgeber -----
+  function sync() {
+    const me = myInfo();
+    S.list = [{ id: 0, name: me.name, hero: me.hero, ready: true }, ...members.map(m => ({ id: m.id, name: m.info.name, hero: m.info.hero, ready: m.ready }))];
+    for (const m of members) raw(m.ch, { t: 'party', you: m.id, code: S.code, qr: S.qr, list: S.list, settings: S.settings });
+    changed();
+  }
+  function drop(member, reason) {
+    const i = members.indexOf(member);
+    if (i < 0) return;
+    members.splice(i, 1);
+    if (member.pc) SIM.onMessage(member.pc, { t: 'leave' }); // im laufenden Spiel uebernimmt ein Bot
+    if (reason) raw(member.ch, { t: reason });
+    setTimeout(() => member.ch.close(), 300);
+    sync();
+  }
+  function accept(ch) {
+    let member = null;
+    ch.onData = text => {
       let m; try { m = JSON.parse(text); } catch { return; }
       if (!m) return;
-      if (m.t === 'join') { if (!local.room) return player.send({ t: 'error', code: 'noroom' }); m.how = 'join'; m.room = local.room.code; }
-      SIM.onMessage(player, m);
+      if (m.t === 'hello' && !member) {
+        if (members.length >= 7) { raw(ch, { t: 'full' }); return; }
+        member = { id: nextMember++, ch, info: clean(m.info), ready: false, pc: null };
+        members.push(member); sync();
+      } else if (!member || !members.includes(member)) return;
+      else if (m.t === 'me') { member.info = clean(m.info); sync(); }
+      else if (m.t === 'ready') { member.ready = !!m.ready; sync(); }
+      else if (m.t === 'bye') drop(member);
+      else if (m.t === 'game' && member.pc && m.m && m.m.t !== 'join') SIM.onMessage(member.pc, m.m);
     };
-    channel.onClose = () => SIM.onMessage(player, { t: 'leave' });
-    links.push(channel);
+    ch.onClose = () => { if (member) drop(member); };
   }
+  function create(qr) {
+    leave();
+    S.role = 'host'; S.qr = qr; S.you = 0;
+    S.code = qr ? '' : String(1000 + Math.floor(Math.random() * 9000));
+    sync();
+    if (qr) hostQR(); else announce(S.code);
+  }
+  function kick(id) { const m = members.find(x => x.id === id); if (m) drop(m, 'kicked'); }
+  function setting(key, value) { S.settings[key] = value; sync(); }
+  const limit = mode => (mode === 'boss' ? 3 : mode === 'showdown' || mode === 'duo' ? 8 : 6);
+  const allReady = () => members.length > 0 && members.every(m => m.ready);
+  // Spiel mit der ganzen Gruppe starten, freie Plaetze bekommen Bots
+  function start() {
+    const st = S.settings;
+    if (!allReady() || members.length + 1 > limit(st.mode)) return false;
+    closeBox(); stopQR();
+    if (offline) SIM.onMessage(local, { t: 'leave' });
+    offline = true;
+    const me = myInfo();
+    SIM.onMessage(local, { t: 'join', how: 'create', mode: st.mode, theme: st.theme, together: st.together, max: limit(st.mode), ...me });
+    const code = local.room.code;
+    for (const m of members) {
+      m.ready = false;
+      m.pc = { room: null, player: null, send: o => { if (o.t !== 'lobby') raw(m.ch, { t: 'game', m: o }); } };
+      SIM.onMessage(m.pc, { t: 'join', how: 'join', room: code, ...m.info });
+    }
+    sync();
+    SIM.onMessage(local, { t: 'go' });
+    return true;
+  }
+  // Gastgeber bricht das laufende Spiel fuer alle ab
+  function abort() {
+    for (const m of members) { if (m.pc) SIM.onMessage(m.pc, { t: 'leave' }); m.pc = null; raw(m.ch, { t: 'abort' }); }
+    SIM.onMessage(local, { t: 'leave' });
+    sync();
+  }
+
   // ----- Gast -----
-  function attach(channel, joinMsg) {
+  function attach(ch) {
     const mine = session;
-    guestLink = channel;
-    channel.onData = text => { const m = JSON.parse(text); if (m.t === 'lobby') closeBox(); onMsg(m); };
-    channel.onClose = () => { if (mine !== session) return; if (G || inLobby) { G = null; inLobby = false; show('menu'); menuStats(); alert(tr('lost')); } };
-    channel.send(JSON.stringify(joinMsg));
+    link = ch; S.role = 'guest'; S.list = []; changed();
+    ch.onData = text => {
+      const m = JSON.parse(text);
+      if (m.t === 'party') {
+        const first = !S.list.length;
+        Object.assign(S, { you: m.you, code: m.code, qr: m.qr, list: m.list, settings: m.settings });
+        closeBox(); changed(); if (first) partyJoined();
+      } else if (m.t === 'game') onMsg(m.m);
+      else if (m.t === 'abort') matchAborted();
+      else if (m.t === 'kicked' || m.t === 'disband' || m.t === 'full') gone(m.t);
+    };
+    ch.onClose = () => { if (mine === session) gone('lost'); };
+    raw(ch, { t: 'hello', info: myInfo() });
   }
-  const send = o => { if (guestLink && guestLink.isOpen()) guestLink.send(JSON.stringify(o)); };
+  function gone(reason) { if (!S.role) return; reset(); partyGone(reason); }
+  const me = () => S.list.find(x => x.id === S.you);
+  function toggleReady() { const m = me(); if (S.role === 'guest' && m) raw(link, { t: 'ready', ready: !m.ready }); }
+  // eigene Figur oder Name geaendert
+  function update() { if (S.role === 'host') sync(); else if (S.role === 'guest') raw(link, { t: 'me', info: myInfo() }); }
+  const send = o => raw(link, { t: 'game', m: o });
+
+  function reset() {
+    session++;
+    const old = [link, ...members.map(m => m.ch)], oldPeer = peer;
+    link = null; members = []; peer = null;
+    Object.assign(S, { role: null, code: '', qr: false, you: 0, list: [] });
+    stopQR();
+    setTimeout(() => { for (const c of old) if (c) c.close(); if (oldPeer) oldPeer.destroy(); }, 300);
+    changed();
+  }
+  // Gruppe verlassen: Gast geht allein, Gastgeber loest sie auf
+  function leave() {
+    if (!S.role) return reset();
+    if (S.role === 'guest') raw(link, { t: 'bye' });
+    else { if (local.room && local.room.code) abort(); for (const m of members) raw(m.ch, { t: 'disband' }); }
+    reset();
+  }
 
   // ----- Raumnummer ueber PeerJS -----
   const fromPeer = c => {
@@ -62,15 +162,15 @@ const P2P = (() => {
     peer.on('connection', c => c.on('open', () => accept(fromPeer(c))));
     peer.on('error', () => alert(t('nonet')));
   }
-  async function joinNumber(code, joinMsg) {
-    stop(); const mine = session;
+  async function joinNumber(code) {
+    leave(); const mine = session;
     try { await load(LIB.peer); } catch { return alert(t('nofile')); }
     if (mine !== session) return;
     peer = new Peer();
-    peer.on('error', e => { inLobby = false; alert(e.type === 'peer-unavailable' ? tr('noroom') : t('nonet')); });
+    peer.on('error', e => alert(e.type === 'peer-unavailable' ? tr('noroom') : t('nonet')));
     peer.on('open', () => {
       const c = peer.connect('mabrawl-raum-' + code, { reliable: true, serialization: 'json' });
-      c.on('open', () => attach(fromPeer(c), joinMsg));
+      c.on('open', () => attach(fromPeer(c)));
     });
   }
 
@@ -164,32 +264,22 @@ const P2P = (() => {
     });
     showCode(t('share'), offer, scanAnswer);
   }
-  async function joinQR(joinMsg) {
-    stop(); const mine = session;
+  async function joinQR() {
+    leave(); const mine = session;
     await camera();
     readCode(t('scanOffer'), async code => {
       if (mine !== session) return;
       const pc = new RTCPeerConnection({ iceServers: [] });
       pending = pc;
-      pc.ondatachannel = e => { const dc = e.channel, go = () => attach(fromRTC(pc, dc), joinMsg); if (dc.readyState === 'open') go(); else dc.onopen = go; };
+      pc.ondatachannel = e => { const dc = e.channel, go = () => { pending = null; attach(fromRTC(pc, dc)); }; if (dc.readyState === 'open') go(); else dc.onopen = go; };
       try {
         await pc.setRemoteDescription(unpack(code, 'offer'));
         await camera(); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc); stopCamera();
       } catch { closeBox(); return alert(t('bad')); }
-      inLobby = true;
       showCode(t('reply'), pack(pc.localDescription));
     });
   }
   // offene, noch nicht verbundene Einladung verwerfen
   function stopQR() { if (pending) pending.close(); pending = null; closeBox(); }
-  function stop() {
-    session++;
-    for (const l of links) l.close();
-    if (guestLink) guestLink.close();
-    if (pending) pending.close();
-    if (peer) peer.destroy();
-    peer = guestLink = pending = null; links = [];
-    closeBox();
-  }
-  return { announce, joinNumber, hostQR, joinQR, send, stop, stopQR, get hosting() { return !!local.room?.code; }, pack, unpack };
+  return { S, create, kick, setting, start, abort, leave, toggleReady, update, send, joinNumber, joinQR, hostQR, stopQR, allReady, limit, pack, unpack };
 })();
