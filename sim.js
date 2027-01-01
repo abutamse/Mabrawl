@@ -36,6 +36,18 @@ const HEROES = {
 const PRICES = { nele: 0, brocken: 600, pepper: 900, flitz: 1200, frosti: 1500, moos: 1800, tueftel: 2100, rocco: 2400, sanne: 2700, ulla: 3000, toni: 3300, zisch: 3600,
   bibi: 4000, hanne: 4400, waldo: 4800, karl: 5200, glut: 5600, mimi: 6000, droehn: 6500, mauri: 7000, kraken: 7500, nox: 8500, dana: 10000, vex: 12000 };
 for (const k in HEROES) HEROES[k].price = PRICES[k];
+// Eigenes Gadget pro Figur: Name und Wirkung
+const GADGETS = {
+  nele:['Druckluft',{sprint:2,ammo:1}], brocken:['Steinhaut',{shield:2.5}], pepper:['Chili-Suppe',{heal:.3,sprint:1.5}],
+  tueftel:['Ersatzteile',{ammo:3,heal:.15}], ulla:['Aufwind',{sprint:3.5}], moos:['Kräutertee',{heal:.45}],
+  rocco:['Doppelwurf',{ammo:2,sprint:2}], zisch:['Überspannung',{nova:[3,500,.8]}], frosti:['Eispanzer',{shield:1.5,nova:[2.5,200,1]}],
+  hanne:['Seemannsgarn',{heal:.25,shield:1}], flitz:['Blitzstart',{sprint:2.5,sup:15}], nox:['Schattenmantel',{invis:2.5}],
+  karl:['Pulverfass',{nova:[3,900,0]}], bibi:['Honigtopf',{heal:.25,sup:20}], mauri:['Bauhelm',{shield:1.8,ammo:1}],
+  vex:['Mondschein',{invis:1.5,heal:.2}], mimi:['Knallfrosch',{nova:[2.5,600,.4],ammo:1}], waldo:['Brandung',{nova:[3.5,350,.3],sprint:1.5}],
+  sanne:['Pflaster',{heal:.3,ammo:1}], toni:['Turbo',{sprint:2,shield:1}], droehn:['Zugabe',{sup:35}],
+  dana:['Schuppen',{shield:1.2,heal:.2}], kraken:['Tintenwolke',{invis:2,ammo:2}], glut:['Hitzewelle',{nova:[2.8,700,0],sprint:1}],
+};
+for (const k in HEROES) [HEROES[k].gname, HEROES[k].gfx] = GADGETS[k] || ['Energieschub', { ammo: 2 }];
 const MODES = {
   kristall:  { size: [27, 33], players: 6, teams: 2, time: 180 },
   ball:      { size: [31, 43], players: 6, teams: 2, time: 180 },
@@ -147,7 +159,7 @@ class Room {
       if (M.teams <= 2) p.spawn = this.spawns[p.team === 0 ? n0++ : 3 + n1++];
       else if (this.mode === 'duo') { const s = this.spawns[p.team * 2]; p.spawn = { x: s.x + (i % 2) * 1.2, y: s.y }; }
       else p.spawn = this.spawns[Math.floor(i * 8 / this.players.length)];
-      Object.assign(p, { kills: 0, deaths: 0, cubes: 0, gems: 0, stars: 2, sup: 0, gadgets: 3, rank: 0 });
+      Object.assign(p, { kills: 0, deaths: 0, cubes: 0, gems: 0, stars: 2, sup: 0, gadgets: 3, rank: 0, hc: 0, hyper: 0 });
       this.respawn(p);
     });
     if (this.mode === 'ball') this.resetBall();
@@ -220,9 +232,11 @@ class Room {
   damage(q, amount, by) {
     if (q.dead || q.leap) return;
     if (q.shield > 0) { this.events.push({ e: 'block', x: q.x, y: q.y }); return; }
+    if (q.hyper > 0) amount *= 0.8;
     q.hp -= amount; q.lastHit = this.time;
     this.events.push({ e: 'hit', x: q.x, y: q.y, v: Math.round(amount) });
     if (by && by !== q) by.sup = Math.min(100, by.sup + amount / 45);
+    if (by && by !== q && by.hasHyp && !(by.hyper > 0)) by.hc = Math.min(100, (by.hc || 0) + amount / 90);
     if (q.hp <= 0) this.kill(q, by);
   }
   kill(q, by) {
@@ -256,7 +270,7 @@ class Room {
     }
     if (this.mode === 'knockout') q.dead = 1e9;
   }
-  power(p) { return (1 + p.cubes * 0.1) * (p.boost || (p.conn ? 1 : 0.6 + 0.1 * this.level)); }
+  power(p) { return (1 + p.cubes * 0.1) * (p.boost || (p.conn ? 1 : 0.6 + 0.1 * this.level)) * (p.hyper > 0 ? 1.25 : 1); }
   bullet(p, a, o) {
     this.shots.push(Object.assign({ id: nextId++, owner: p, team: p.team, x: p.x, y: p.y, vx: Math.cos(a) * (o.speed || 12), vy: Math.sin(a) * (o.speed || 12),
       left: o.range, range: o.range, size: 0.18, dmg: 100, hits: new Set(), k: p.hero }, o, { dmg: o.dmg * this.power(p) }));
@@ -342,14 +356,22 @@ class Room {
         break;
     }
   }
+  hyper(p) {
+    if (p.dead || this.intro > 0 || !p.hasHyp || p.hc < 100) return;
+    p.hc = 0; p.hyper = 5;
+    this.events.push({ e: 'super', x: p.x, y: p.y, k: p.hero });
+  }
   gadget(p) {
-    if (p.dead || this.intro > 0 || p.gadgets < 1 || this.time - (p.lastGadget || -9) < 4) return;
+    if (p.dead || this.intro > 0 || p.gadgets < 1 || (p.conn && !p.hasGad) || this.time - (p.lastGadget || -9) < 4) return;
     p.gadgets--; p.lastGadget = this.time;
-    const g = HEROES[p.hero].gadget;
-    if (g === 'sprint') p.sprint = 2.5;
-    if (g === 'shield') p.shield = 2;
-    if (g === 'heal') p.hp = Math.min(p.maxhp, p.hp + p.maxhp * 0.35);
-    if (g === 'ammo') p.ammo = 3;
+    const g = HEROES[p.hero].gfx;
+    if (g.sprint) p.sprint = g.sprint;
+    if (g.invis) p.invis = g.invis;
+    if (g.heal) p.hp = Math.min(p.maxhp, p.hp + p.maxhp * g.heal);
+    if (g.ammo) p.ammo = Math.min(3, p.ammo + g.ammo);
+    if (g.sup) p.sup = Math.min(100, p.sup + g.sup);
+    if (g.nova) this.nova(p, g.nova[0], g.nova[1] * this.power(p), g.nova[2]);
+    if (g.shield) p.shield = g.shield;
     this.events.push({ e: 'gadget', x: p.x, y: p.y });
   }
   autoAim(p) {
@@ -464,7 +486,7 @@ class Room {
       else if (p.mini) this.miniBot(p);
       else if (!p.conn) this.bot(p);
       else if (p.input) { p.mx = p.input.x; p.my = p.input.y; }
-      p.cd -= dt; p.shield = Math.max(0, p.shield - dt); p.slow = Math.max(0, p.slow - dt); p.sprint = Math.max(0, p.sprint - dt);
+      p.hyper = Math.max(0, (p.hyper || 0) - dt); p.cd -= dt; p.shield = Math.max(0, p.shield - dt); p.slow = Math.max(0, p.slow - dt); p.sprint = Math.max(0, p.sprint - dt);
       p.stun = Math.max(0, p.stun - dt); p.invis = Math.max(0, p.invis - dt);
       if (p.dot) {
         p.hp -= p.dot.dps * dt; p.dot.t -= dt; p.lastHit = this.time;
@@ -493,7 +515,7 @@ class Room {
         continue;
       }
       if (p.stun > 0) continue;
-      const sp = (p.big ? 3 : p.mini ? (p.mini.ranged ? 2.3 : 3.1) : HEROES[p.hero].speed) * (p.slow ? 0.55 : 1) * (p.sprint ? 1.4 : 1);
+      const sp = (p.big ? 3 : p.mini ? (p.mini.ranged ? 2.3 : 3.1) : HEROES[p.hero].speed) * (p.slow ? 0.55 : 1) * (p.sprint ? 1.4 : 1) * (p.hyper > 0 ? 1.2 : 1);
       if (p.mx || p.my) p.dir = Math.atan2(p.my, p.mx);
       this.move(p, (p.mx * sp + p.kx) * dt, (p.my * sp + p.ky) * dt);
       p.kx *= 0.85; p.ky *= 0.85;
@@ -748,8 +770,8 @@ class Room {
       me.conn.send({ t: 's', time: r(Math.max(0, MODES[this.mode].time - this.time)), score: this.score, gas: r(this.gas), round: this.round,
         hold: this.hold && { team: this.hold.team, t: Math.ceil(this.hold.t) },
         p: vis.map(p => [p.id, r(p.x), r(p.y), Math.round(p.hp), p.maxhp, r(p.dir), this.mode === 'kopfgeld' ? p.stars : p.gems || p.cubes, p.shield > 0 ? 1 : 0, p.leap ? r(Math.sin(Math.PI * Math.min(1, p.leap.t))) : 0, this.tile(p.x, p.y) === 2 || p.invis > 0 ? 1 : 0, p.stun > 0 ? 1 : 0]),
-        me: { ammo: r(me.ammo), sup: Math.floor(me.sup), gad: me.gadgets, dead: me.dead > 100 ? -1 : r(Math.max(0, me.dead)),
-          speed: HEROES[me.hero].speed * (me.slow ? 0.55 : 1) * (me.sprint ? 1.4 : 1) },
+        me: { ammo: r(me.ammo), sup: Math.floor(me.sup), gad: me.hasGad ? me.gadgets : -1, hc: me.hasHyp ? Math.floor(me.hc || 0) : -1, hy: me.hyper > 0, dead: me.dead > 100 ? -1 : r(Math.max(0, me.dead)),
+          speed: HEROES[me.hero].speed * (me.slow ? 0.55 : 1) * (me.sprint ? 1.4 : 1) * (me.hyper > 0 ? 1.2 : 1) },
         s: this.shots.map(s => [s.id, r(s.x), r(s.y), s.k, s.size, s.team]),
         b: this.bombs.map(b => [r(b.sx), r(b.sy), r(b.tx), r(b.ty), r(b.t / b.dur), b.rad, b.team]),
         mi: this.mines.filter(m => m.team === me.team).map(m => [r(m.x), r(m.y)]),
@@ -810,6 +832,7 @@ function onMessage(conn, m) {
     conn.player.tr = room.code ? 0 : num(m.tr);
     conn.player.wins = clamp(num((m.allwins || {})[room.mode]) | 0, 0, 30);
     conn.player.boost = 1 + (room.code ? 0 : clamp(num(m.lvl) | 0, 1, 10) - 1) * 0.08;
+    conn.player.hasGad = !!m.gad; conn.player.hasHyp = !!m.hyp;
     conn.room = room; room.players.push(conn.player);
     return room.lobbyInfo();
   }
@@ -827,6 +850,7 @@ function onMessage(conn, m) {
     if (m.auto) ({ a, f } = room.autoAim(p));
     room.attack(p, a, f, !!m.sup);
   } else if (m.t === 'gad') room.gadget(p);
+  else if (m.t === 'hyp') room.hyper(p);
   else if (m.t === 'emo') room.events.push({ e: 'emo', id: p.id, v: clamp(num(m.v) | 0, 0, 3) });
 }
 
