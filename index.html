@@ -262,36 +262,81 @@ function roadScreen() {
   }
   t.scrollLeft = Math.max(0, (P.road - 1) * 110);
 }
-// Seltenheit: [Name, Chance in %, Farbe, moegliche Preise]
+// Seltenheit: [Name, Chance in %, Farbe, Muenzen, Brawler-Chance, Gadget-Chance, Hypercharge-Chance]
 const RARITY = [
-  ['NORMAL', 50, '#3fbf5f', [['c', 20], ['c', 30], ['c', 50]]],
-  ['SELTEN', 28, '#3f8cff', [['c', 50], ['c', 100], ['g']]],
-  ['SUPERSELTEN', 15, '#9b4dff', [['c', 100], ['c', 200], ['g'], ['g']]],
-  ['MYTHISCH', 5, '#e8323c', [['c', 300], ['g'], ['h'], ['h']]],
-  ['LEGENDÄR', 2, '#ffb300', [['c', 500], ['h'], ['b'], ['b']]],
+  ['NORMAL', 50, '#3fbf5f', [20, 30, 50], .02, .04, .005],
+  ['SELTEN', 28, '#3f8cff', [50, 70, 100], .05, .2, .02],
+  ['SUPERSELTEN', 15, '#9b4dff', [100, 150, 200], .1, .35, .06],
+  ['MYTHISCH', 5, '#e8323c', [200, 300], .2, .35, .25],
+  ['LEGENDÄR', 2, '#ffb300', [400, 500], .4, .25, .35],
 ];
+// Brawler-Seltenheit nach Preis: die billigsten sind normal, die teuersten legendaer
+function heroRarity(k) {
+  const list = Object.keys(HEROES).sort((a, b) => HEROES[a].price - HEROES[b].price), f = list.indexOf(k) / list.length;
+  return f < .3 ? 0 : f < .55 ? 1 : f < .75 ? 2 : f < .9 ? 3 : 4;
+}
+const anyOf = a => a[Math.floor(Math.random() * a.length)];
+// Eine Belohnung ziehen und gutschreiben
+function prize(d) {
+  const [, , , coins, pb, pg, ph] = RARITY[d], own = Object.keys(P.b).filter(k => HEROES[k]);
+  let r = Math.random();
+  if ((r -= pb) < 0) {
+    // nie seltener als der Stardrop; je gewoehnlicher, desto wahrscheinlicher
+    const pool = Object.keys(HEROES).filter(k => !P.b[k] && heroRarity(k) <= d).flatMap(k => Array(2 ** (4 - heroRarity(k))).fill(k));
+    if (pool.length) { const k = anyOf(pool); P.b[k] = { t: 0, l: 1 }; return { k, txt: `${RARITY[heroRarity(k)][0]}er Brawler: ${HEROES[k].name}` }; }
+  } else if ((r -= pg) < 0) {
+    const pool = own.filter(k => !P.b[k].g);
+    if (pool.length) { const k = anyOf(pool); P.b[k].g = 1; return { k, txt: `✚ ${HEROES[k].gname} für ${HEROES[k].name}` }; }
+  } else if ((r -= ph) < 0) {
+    const pool = own.filter(k => !P.b[k].h);
+    if (pool.length) { const k = anyOf(pool); P.b[k].h = 1; return { k, txt: `⚡ Hypercharge für ${HEROES[k].name}${P.b[k].l < 10 ? ' (ab Level 10)' : ''}` }; }
+  }
+  const c = anyOf(coins); P.c += c; return { txt: `🪙 ${c} Münzen` };
+}
 function openDrop() {
   if (!P.sd) return alert('Keine Stardrops. Hol dir welche im Trophäenstrahl, bei Belohnungen oder mit 3 Siegen.');
   P.sd--;
-  const pick = a => a[Math.floor(Math.random() * a.length)];
-  let r = Math.random() * 100;
-  const [name, , color, prizes] = RARITY.find(x => (r -= x[1]) < 0) || RARITY[0];
-  let [type, n] = pick(prizes);
-  const own = Object.keys(P.b).filter(k => HEROES[k]);
-  const pool = type === 'g' ? own.filter(k => !P.b[k].g) : type === 'h' ? own.filter(k => !P.b[k].h) : type === 'b' ? Object.keys(HEROES).filter(k => !P.b[k]) : [];
-  let msg;
-  if (type !== 'c' && pool.length) {
-    const k = pick(pool), h = HEROES[k];
-    if (type === 'b') { P.b[k] = { t: 0, l: 1 }; msg = `Neuer Brawler: ${h.name}!`; }
-    else if (type === 'g') { P.b[k].g = 1; msg = `✚ Gadget ${h.gname} für ${h.name}`; }
-    else { P.b[k].h = 1; msg = `⚡ Hypercharge für ${h.name}${P.b[k].l < 10 ? ' (aktiv ab Level 10)' : ''}`; }
-  } else { const c = n || 100; P.c += c; msg = `🪙 ${c} Münzen`; }
-  save(); sound('super'); menuStats(); P2P.update();
+  let r = Math.random() * 100, end = RARITY.findIndex(x => (r -= x[1]) < 0);
+  if (end < 0) end = 0;
+  // Alles sofort gutschreiben, damit beim Schliessen nichts verloren geht
+  const got = [prize(end)];
+  if (Math.random() < .15 + end * .12) got.push(prize(end));
+  if (got.length > 1 && Math.random() < end * .12) got.push(prize(end));
+  save(); menuStats(); P2P.update();
   const o = document.createElement('div');
-  o.style.cssText = `position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:16px;color:#fff;font-weight:900;background:radial-gradient(circle,${color},#101538 75%)`;
-  o.innerHTML = `<div style="font-size:22vmin">⭐</div><div style="font-size:9vmin">${name}</div><div style="font-size:5vmin">${msg}</div><div>antippen</div>`;
-  o.onclick = () => o.remove();
-  document.body.append(o);
+  o.style.cssText = 'position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;text-align:center;padding:12px;color:#fff;font-weight:900;overflow:auto;touch-action:manipulation';
+  o.innerHTML = '<div style="font-size:34vmin;line-height:1;text-shadow:0 0 30px #fff">★</div><div style="font-size:9vmin"></div><div></div>';
+  const [star, title, info] = o.children;
+  let shown = 0, taps = 0, wait = 0;
+  const paint = () => {
+    o.style.background = `radial-gradient(circle,${RARITY[shown][2]},#101538 75%)`;
+    title.textContent = RARITY[shown][0];
+    info.textContent = '● '.repeat(4 - taps) + ' antippen!';
+  };
+  o.onclick = () => {
+    if (performance.now() < wait) return;
+    if (taps === 4) return o.remove();
+    wait = performance.now() + 500; taps++;
+    if (taps < 4) {
+      // hochstufen: spaetestens beim dritten Klick ist die echte Seltenheit erreicht
+      const up = shown < end && (end - shown > 3 - taps || Math.random() < .5);
+      if (up) shown += taps === 3 ? end - shown : 1;
+      paint(); sound(up ? 'super' : 'pick');
+      star.animate([{ transform: 'scale(1) rotate(0)' }, { transform: `scale(${up ? 1.6 : 1.25}) rotate(${up ? 360 : 25}deg)` }, { transform: 'scale(1) rotate(0)' }], { duration: 450, easing: 'ease-out' });
+      return;
+    }
+    sound('super'); star.style.fontSize = '12vmin'; info.textContent = 'antippen zum Schliessen';
+    star.animate([{ transform: 'scale(6) rotate(180deg)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 400 });
+    got.forEach((g, n) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:5vmin;background:#0006;border-radius:14px;padding:8px 14px';
+      if (g.k) { const cv = document.createElement('canvas'); cv.width = cv.height = 128; cv.style.width = '16vmin'; portrait(cv, g.k); row.append(cv); }
+      row.append(g.txt); o.insertBefore(row, info);
+      row.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 400, delay: 200 + n * 350, fill: 'backwards' });
+    });
+  };
+  paint(); document.body.append(o);
+  star.animate([{ transform: 'translateY(-60vh) scale(.3)' }, { transform: 'translateY(0) scale(1)' }], { duration: 500, easing: 'cubic-bezier(.3,1.5,.5,1)' });
 }
 function gadText(g) {
   const ar = L(), t = [];
@@ -382,7 +427,7 @@ function brawlers() {
   $('heroes').innerHTML = '';
   for (const [k, h] of Object.entries(HEROES).sort((a, b) => !P.b[a[0]] - !P.b[b[0]] || a[1].price - b[1].price)) {
     const d = document.createElement('div'); d.className = 'card' + (k === hero ? ' sel' : '');
-    d.innerHTML = `<canvas width="128" height="128"></canvas><b>${h.name}</b>${P.b[k] ? '🏆 ' + P.b[k].t : `🔒 ${h.price} 🪙`}`;
+    d.innerHTML = `<canvas width="128" height="128"></canvas><b>${h.name}</b>${P.b[k] ? '🏆 ' + P.b[k].t : `🔒 ${h.price} 🪙`}<br><small style="color:${RARITY[heroRarity(k)][2]}">${RARITY[heroRarity(k)][0]}</small>`;
     d.onclick = () => { look = k; brawlers(); $('brawlers').scrollTop = 0; };
     $('heroes').append(d); portrait(d.querySelector('canvas'), k);
   }
