@@ -34,7 +34,7 @@ const P2P = (() => {
   const clean = i => ({
     name: String((i && i.name) || 'Spieler').replace(/[<>&]/g, '').slice(0, 12) || 'Spieler',
     hero: i && Object.hasOwn(SIM.HEROES, i.hero) ? i.hero : 'nele',
-    gad: !!(i && i.gad), hyp: !!(i && i.hyp),
+    lvl: Number(i && i.lvl) || 1, gad: !!(i && i.gad), hyp: !!(i && i.hyp),
     allwins: (i && typeof i.allwins === 'object' && i.allwins) || {},
   });
 
