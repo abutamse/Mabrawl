@@ -1,5 +1,5 @@
 // Eigene Dateien: Netz zuerst, Cache als Reserve. Hilfsbibliotheken: Cache zuerst.
-const C = 'mabrawl-v18';
+const C = 'mabrawl-v19';
 const FILES = ['./', './sim.js', './p2p.js', './manifest.json', './icon-192.png', './icon-512.png'];
 const LIBS = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js'];
 self.addEventListener('install', e => {
