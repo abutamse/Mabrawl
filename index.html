@@ -76,6 +76,10 @@ button:disabled{opacity:.45}
 #qrbox img{width:min(62vh,80vw,340px);height:auto;background:#fff;image-rendering:pixelated;flex:none}
 #qrbox video{width:min(70vw,320px);max-height:45vh;background:#000;border-radius:12px;flex:none}
 #qrbox textarea{width:min(90vw,420px);min-height:54px;font-size:11px;border-radius:8px;user-select:text;-webkit-user-select:text;flex:none}
+#partybar{position:absolute;left:50%;transform:translateX(-50%);bottom:4px;display:flex;gap:4px;max-width:56vw;overflow:hidden;cursor:pointer}
+#partybar .fig{width:58px;font-size:9px;line-height:1.2;padding:1px;flex:none}
+#partybar .fig canvas{width:42px;height:42px}
+#plist .fig{width:auto}
 </style>
 </head>
 <body>
@@ -88,7 +92,8 @@ button:disabled{opacity:.45}
   <div class="c tr"><button class="small" id="gear">⚙️</button></div>
   <div class="c ml"><button class="small" id="daily"></button><button class="small" id="questbtn" data-i="quests"></button></div>
   <div class="mid"><h1>MABRAWL</h1><canvas id="me" width="320" height="320"></canvas><h2 id="mename"></h2></div>
-  <div class="c bl"><button class="small" id="friendbtn" data-i="friend"></button></div>
+  <div class="c bl"><button class="small" id="friendbtn"></button></div>
+  <div id="partybar"></div>
   <div class="c br"><button class="big" id="play" data-i="play"></button></div>
 </div>
 
@@ -119,7 +124,6 @@ button:disabled{opacity:.45}
   <button class="big" id="join" data-i="join"></button>
   <button class="small" id="joinqr" data-i="joinqr"></button>
   <h2 data-i="makeroom"></h2>
-  <select id="fmode"></select><select id="ftheme"></select><select id="fmax"></select>
   <button class="big" id="create" data-i="create"></button>
   <button class="small" id="createqr" data-i="createqr"></button>
   <button class="small home" data-i="back"></button>
@@ -131,13 +135,15 @@ button:disabled{opacity:.45}
   <button class="big home" data-i="done"></button>
 </div></div>
 
-<div class="screen" id="lobby"><div class="wrap">
-  <h1 id="ltitle"></h1>
-  <h2 id="linfo" style="font-size:20px"></h2>
-  <table id="lplayers"></table>
-  <button class="small" id="addqr" data-i="addqr" hidden></button>
-  <button class="big" id="go" data-i="start"></button>
-  <button class="small" id="back" data-i="back"></button>
+<div class="screen" id="party"><div class="wrap">
+  <h2 id="pinfo" style="font-size:20px"></h2>
+  <div class="figs" id="plist"></div>
+  <div id="psettings" class="wrap"><select id="fmode"></select><select id="ftheme"></select><select id="fteam"></select>
+    <button class="small" id="addqr" data-i="addqr"></button></div>
+  <h2 id="pwait"></h2>
+  <button class="big" id="pstart"></button>
+  <button class="small" id="pleave"></button>
+  <button class="small home" data-i="menu"></button>
 </div></div>
 
 <div class="screen" id="vs"><div class="wrap">
@@ -165,6 +171,10 @@ const TXT = {
   choosemode: ['Modus wählen', 'اختر النمط'], joinroom: ['Raum beitreten', 'انضم إلى غرفة'], join: ['BEITRETEN', 'انضم'], makeroom: ['Raum machen (alle Figuren frei)', 'أنشئ غرفة (كل الشخصيات مفتوحة)'], create: ['RAUM MACHEN', 'أنشئ الغرفة'],
   joinqr: ['📷 Ohne Internet: QR-Code scannen', '📷 بدون إنترنت: امسح رمز QR'], createqr: ['📷 Raum ohne Internet (QR-Code)', '📷 غرفة بدون إنترنت (رمز QR)'],
   wins: ['Siege', 'انتصارات'],
+  group: ['Gruppe', 'المجموعة'], ready: ['BEREIT', 'جاهز'], kick: ['✕ Raus', '✕ طرد'], disband: ['Gruppe auflösen', 'حل المجموعة'], leavegroup: ['Gruppe verlassen', 'غادر المجموعة'], togroup: ['WEITER', 'متابعة'],
+  disbanded: ['Der Gastgeber hat die Gruppe aufgelöst.', 'قام صاحب الغرفة بحل المجموعة.'],
+  together: ['Freunde zusammen', 'الأصدقاء معاً'], versus: ['Gegeneinander', 'ضد بعضنا'], connecting: ['Verbinde…', 'جارٍ الاتصال…'], nofriend: ['Warte auf Freunde…', 'بانتظار الأصدقاء…'], notready: ['Noch nicht alle bereit', 'ليس الجميع جاهزاً'],
+  toomany: ['Zu viele Spieler für diesen Modus', 'عدد اللاعبين كبير على هذا النمط'], kicked: ['Du wurdest aus der Gruppe entfernt.', 'تم طردك من المجموعة.'],
   addqr: ['➕ Noch einen Spieler scannen', '➕ امسح لاعباً آخر'],
   language: ['Sprache', 'اللغة'], yourname: ['Dein Name', 'اسمك'], done: ['Fertig', 'تم'], start: ['SPIEL STARTEN', 'ابدأ اللعبة'], again: ['NOCHMAL', 'مرة أخرى'], menu: ['Hauptmenü', 'القائمة الرئيسية'],
   daily: ['🎁 Täglicher Preis: 50 🪙', '🎁 الجائزة اليومية: 50 🪙'], dailydone: ['🎁 Morgen wieder', '🎁 عد غداً'], road: ['🏆 Trophäenstrahl', '🏆 طريق الكؤوس'], claim: ['Abholen', 'استلم'],
@@ -264,24 +274,63 @@ function menuStats() {
   $('daily').disabled = P.day === new Date().toDateString();
   $('daily').textContent = tr($('daily').disabled ? 'dailydone' : 'daily');
   $('roadbtn').textContent = `${tr('road')} ${total()}/${(P.road + 1) * 10}`;
+  partyChanged();
 }
 function applyLang() {
   document.documentElement.lang = lang;
   for (const s of document.querySelectorAll('.screen')) s.dir = L() ? 'rtl' : 'ltr';
   for (const e of document.querySelectorAll('[data-i]')) e.textContent = tr(e.dataset.i);
   cards(); friendOptions(); menuStats();
+  $('again').textContent = tr('again');
 }
 function friendOptions() {
-  const m = $('fmode').value || 'kristall', t = $('ftheme').value || '-1';
+  const st = P2P.S.settings;
   $('fmode').innerHTML = Object.keys(MODES_TXT).filter(k => k !== 'training').map(k => `<option value="${k}">${modeName(k)}</option>`).join('');
   $('ftheme').innerHTML = `<option value="-1">${tr('random')}</option>` + [0, 1, 2, 3].map(i => `<option value="${i}">${tr('w' + i)}</option>`).join('');
-  $('fmode').value = m; $('ftheme').value = t; playerOptions();
+  $('fteam').innerHTML = `<option value="1">${tr('together')}</option><option value="0">${tr('versus')}</option>`;
+  $('fmode').value = st.mode; $('ftheme').value = st.theme; $('fteam').value = st.together ? 1 : 0;
 }
-function playerOptions() {
-  const md = $('fmode').value, list = md === 'showdown' ? [2, 3, 4, 5, 6, 7, 8] : md === 'duo' ? [2, 4, 6, 8] : md === 'boss' ? [2, 3] : [2, 4, 6];
-  $('fmax').innerHTML = list.map(n => `<option value="${n}">${n} ${tr('players')}</option>`).join('');
-  $('fmax').value = list[list.length - 1];
+
+// ---------- Gruppe ----------
+const myInfo = () => ({ name: $('name').value, hero, allwins: P.w || {} });
+function partyList(el, small) {
+  const S = P2P.S;
+  el.innerHTML = '';
+  for (const p of S.list) {
+    const d = document.createElement('div'); d.className = 'fig' + (p.id === S.you ? ' me' : '');
+    d.innerHTML = `<canvas width="128" height="128"></canvas><b>${esc(p.name)}</b><br>${p.id === 0 ? '👑' : p.ready ? '✅' : '⏳'}` + (small ? '' : `<br>${HEROES[p.hero].name}`);
+    if (!small && S.role === 'host' && p.id !== 0) {
+      const b = document.createElement('button'); b.className = 'small'; b.textContent = tr('kick'); b.onclick = () => P2P.kick(p.id); d.append(b);
+    }
+    el.append(d); portrait(d.querySelector('canvas'), p.hero);
+  }
 }
+function partyChanged() {
+  if (!HEROES.nele) return;
+  const S = P2P.S, host = S.role === 'host', mine = S.list.find(p => p.id === S.you);
+  $('friendbtn').textContent = S.role ? `👥 ${tr('group')} (${S.list.length})` : tr('friend');
+  $('play').textContent = S.role === 'guest' ? (mine && mine.ready ? '✔ ' : '') + tr('ready') : tr('play');
+  partyList($('partybar'), true);
+  partyList($('plist'), false);
+  $('pinfo').textContent = S.qr ? tr('group') : S.code ? `${tr('code')}: ${S.code}` : tr('connecting');
+  $('psettings').style.display = host ? '' : 'none';
+  $('addqr').hidden = !(host && S.qr && S.list.length < 8);
+  const full = S.list.length > P2P.limit(S.settings.mode);
+  $('pwait').textContent = host ? (full ? tr('toomany') : S.list.length < 2 ? tr('nofriend') : P2P.allReady() ? '' : tr('notready'))
+    : S.list.length ? `${modeName(S.settings.mode)} · ${tr(S.settings.together ? 'together' : 'versus')}` : tr('connecting');
+  $('pstart').textContent = host ? tr('start') : (mine && mine.ready ? '✔ ' : '') + tr('ready');
+  $('pstart').disabled = host ? !P2P.allReady() || full : !mine;
+  $('pleave').textContent = tr(host ? 'disband' : 'leavegroup');
+}
+function partyScreen() { friendOptions(); partyChanged(); show('party'); }
+function partyJoined() { if (!G) partyScreen(); }
+function restoreHero() { hero = store.get('hero', 'nele'); if (!P.b[hero]) hero = 'nele'; }
+function partyGone(reason) {
+  G = null; sticks.clear(); keys.clear(); restoreHero(); home();
+  alert(tr(reason === 'disband' ? 'disbanded' : reason));
+}
+function matchAborted() { G = null; sticks.clear(); keys.clear(); partyScreen(); }
+
 // Werte mit Upgrade: +8 % Leben und Schaden pro Stufe (wie im Server)
 const stat = (v, own) => Math.round(v * (1 + ((own ? own.l : 1) - 1) * 0.08));
 function brawlers() {
@@ -299,9 +348,10 @@ function brawlers() {
   const buy = (cost, fn) => () => { if (P.c < cost) return alert(tr('poor')); P.c -= cost; fn(); save(); brawlers(); };
   btn(tr('info'), () => $('info').hidden = !$('info').hidden);
   if (own) {
-    btn(tr('select'), () => { hero = look; store.set('hero', hero); show('menu'); menuStats(); });
+    btn(tr('select'), () => { hero = look; store.set('hero', hero); show('menu'); menuStats(); P2P.update(); });
     if (own.l < 10) btn(`⬆ ${own.l * 40} 🪙`, buy(own.l * 40, () => own.l++));
-  } else btn(`${tr('buy')} ${h.price} 🪙`, buy(h.price, () => P.b[look] = { t: 0, l: 1 }));
+  } else if (P2P.S.role) btn(tr('select'), () => { hero = look; show('menu'); menuStats(); P2P.update(); });
+  if (!own) btn(`${tr('buy')} ${h.price} 🪙`, buy(h.price, () => P.b[look] = { t: 0, l: 1 }));
   btn(tr('training'), () => join({ how: 'solo', mode: 'training', hero: look }));
 }
 function cards() {
@@ -403,38 +453,27 @@ function sound(n) {
 function initAudio() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} }
 
 // ---------- Netzwerk ----------
-let G = null, inLobby = false;
+let G = null;
 // Allein oder als Gastgeber laeuft das Spiel auf diesem Geraet, als Gast beim Gastgeber
 let offline = false;
 const local = { room: null, player: null, send: o => onMsg(o) };
 const send = o => { if (offline) SIM.onMessage(local, o); else P2P.send(o); };
-// Verbindung beenden und Spiel verlassen
-function quitGame() { if (offline) send({ t: 'leave' }); else P2P.send({ t: 'leave' }); P2P.stop(); inLobby = false; }
+// Spiel allein gegen Bots oder Training (die Gruppe bleibt dabei bestehen)
 function join(o) {
   initAudio(); sound('click');
-  quitGame();
-  lastJoin = o;
+  if (offline) send({ t: 'leave' });
+  offline = true; lastJoin = o;
   const h = o.hero || hero, own = P.b[h];
-  played = h;
-  const msg = { t: 'join', ...o, allwins: P.w || {}, name: $('name').value, hero: h, tr: own ? own.t : 0, lvl: own ? own.l : 1 };
-  offline = o.how === 'solo' || o.how === 'create';
-  if (o.how === 'join') return o.qr ? P2P.joinQR(msg) : P2P.joinNumber(String(o.room).replace(/\D/g, ''), msg);
-  inLobby = true; send(msg);
-  if (o.how === 'solo') local.room.start();
-  else if (o.qr) P2P.hostQR(); else P2P.announce(local.room.code);
+  send({ t: 'join', ...o, allwins: P.w || {}, name: $('name').value, hero: h, tr: own ? own.t : 0, lvl: own ? own.l : 1 });
+  local.room.start();
 }
 function onMsg(m) {
-  if (m.t === 'error') { inLobby = false; alert(tr(m.code)); }
-  else if (m.t === 'lobby' && inLobby) {
-    if (!m.code) return;
-    show('lobby');
-    $('ltitle').textContent = modeName(m.mode);
-    $('linfo').textContent = (lastJoin.qr ? '' : `${tr('code')}: ${m.code} · `) + `${m.players.length}/${m.max}` + (m.theme >= 0 ? ` · ${tr('w' + m.theme)}` : '') + (m.host ? '' : ` · ${tr('waithost')}`);
-    $('go').hidden = !m.host;
-    $('addqr').hidden = !(m.host && lastJoin.qr && m.players.length < m.max);
-    $('lplayers').innerHTML = m.players.map(p => `<tr><td>${esc(p.name)}</td><td>${HEROES[p.hero].name}</td></tr>`).join('');
-  } else if (m.t === 'start') {
-    inLobby = false;
+  if (m.t === 'error') alert(tr(m.code));
+  else if (m.t === 'start') {
+    // Gast: ein eigenes Spiel gegen Bots wird beendet, wenn die Gruppe startet
+    if (P2P.S.role === 'guest') { if (offline) SIM.onMessage(local, { t: 'leave' }); offline = false; G = null; }
+    sticks.clear(); keys.clear();
+    played = m.players.find(p => p.id === m.you).hero;
     G = { ...m, s: null, ents: new Map(), shots: new Map(), fx: [], shake: 0, cam: null, emo: {}, banner: modeName(m.mode), bannerT: 2, roster: new Map(m.players.map(p => [p.id, p])), feed: [] };
     ground = null; resize(); sound('super');
     if (m.intro) {
@@ -452,6 +491,7 @@ function onMsg(m) {
     const same = p => p.team === G.team;
     if (G.mode === 'showdown' || G.mode === 'duo') { el.children[1].remove(); figures(el.children[0], m.stats, G.team, G.you, true); }
     else { figures(el.children[0], m.stats.filter(same), G.team, G.you, true); figures(el.children[1], m.stats.filter(p => !same(p)), G.team, G.you, true); }
+    $('again').textContent = tr(P2P.S.role ? 'togroup' : 'again');
     G = null; sticks.clear(); keys.clear(); menuStats(); show('end');
   }
 }
@@ -827,33 +867,44 @@ async function landscape() {
 }
 addEventListener('click', landscape, true);
 screen.orientation?.lock?.('landscape').catch(() => {});
-const home = () => { store.set('name', $('name').value); show('menu'); menuStats(); };
+const home = () => { store.set('name', $('name').value); P2P.stopQR(); show('menu'); menuStats(); };
 $('name').value = store.get('name', '');
 $('lang').value = lang;
-$('lang').onchange = () => { lang = $('lang').value; store.set('lang', lang); applyLang(); };
-$('name').oninput = () => store.set('name', $('name').value);
+$('lang').onchange = () => { lang = $('lang').value; store.set('lang', lang); applyLang(); P2P.update(); };
+$('name').oninput = () => { store.set('name', $('name').value); P2P.update(); };
 for (const b of document.querySelectorAll('.home')) b.onclick = home;
 $('gear').onclick = () => show('settings');
 $('me').onclick = () => { look = hero; brawlers(); };
 $('daily').onclick = () => { P.day = new Date().toDateString(); P.c += 50; save(); menuStats(); };
 $('roadbtn').onclick = roadScreen;
 $('questbtn').onclick = questScreen;
-$('friendbtn').onclick = () => show('friend');
-$('fmode').onchange = playerOptions;
-$('play').onclick = () => { cards(); show('modescreen'); };
+$('friendbtn').onclick = () => P2P.S.role ? partyScreen() : show('friend');
+$('partybar').onclick = () => partyScreen();
+$('play').onclick = () => {
+  initAudio();
+  if (P2P.S.role === 'guest') P2P.toggleReady();
+  else if (P2P.S.role === 'host') partyScreen();
+  else { cards(); show('modescreen'); }
+};
 $('startgame').onclick = () => join({ how: 'solo', mode });
-$('join').onclick = () => join({ how: 'join', room: $('room').value });
-const create = qr => join({ how: 'create', qr, mode: $('fmode').value, theme: +$('ftheme').value, max: +$('fmax').value });
-$('create').onclick = () => create(false);
-$('createqr').onclick = () => create(true);
-$('joinqr').onclick = () => join({ how: 'join', qr: true });
-// Nach einem Freundesspiel zurueck zur Raumauswahl, sonst gleich neu
-$('again').onclick = () => lastJoin.how === 'solo' ? join(lastJoin) : show('friend');
-$('go').onclick = () => { P2P.stopQR(); send({ t: 'go' }); };
+$('join').onclick = () => { initAudio(); partyScreen(); P2P.joinNumber($('room').value.replace(/\D/g, '')); };
+$('joinqr').onclick = () => { initAudio(); partyScreen(); P2P.joinQR(); };
+$('create').onclick = () => { initAudio(); P2P.create(false); partyScreen(); };
+$('createqr').onclick = () => { initAudio(); P2P.create(true); partyScreen(); };
+$('fmode').onchange = () => P2P.setting('mode', $('fmode').value);
+$('ftheme').onchange = () => P2P.setting('theme', +$('ftheme').value);
+$('fteam').onchange = () => P2P.setting('together', $('fteam').value === '1');
 $('addqr').onclick = () => P2P.hostQR();
-$('back').onclick = () => { quitGame(); home(); };
+$('pstart').onclick = () => { initAudio(); if (P2P.S.role === 'host') P2P.start(); else P2P.toggleReady(); };
+$('pleave').onclick = () => { P2P.leave(); restoreHero(); home(); };
+// Nach dem Spiel: in der Gruppe zurueck zur Gruppe, sonst gleich neu
+$('again').onclick = () => P2P.S.role ? partyScreen() : join(lastJoin);
 $('tomenu').onclick = home;
-$('quit').onclick = () => { quitGame(); G = null; sticks.clear(); home(); };
+$('quit').onclick = () => {
+  if (P2P.S.role === 'host' && local.room && local.room.code) { P2P.abort(); G = null; sticks.clear(); return partyScreen(); }
+  send({ t: 'leave' }); G = null; sticks.clear();
+  if (P2P.S.role === 'guest' && !offline) partyScreen(); else home();
+};
 for (const b of document.querySelectorAll('[data-e]')) b.onclick = () => send({ t: 'emo', v: +b.dataset.e });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 HEROES = SIM.HEROES; if (!HEROES[hero] || !P.b[hero]) hero = 'nele'; if (!MODES_TXT[mode]) mode = 'kristall';
