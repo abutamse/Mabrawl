@@ -117,6 +117,7 @@ function makeMap(mode) {
     clear(W / 2, H / 2, mode === 'zone' || mode === 'boss' ? 4 : 2);
     if (mode === 'tresor') clear(W / 2, H - 7, 2);
     if (mode === 'ball') for (let x = Math.floor(W / 2) - 2; x <= Math.floor(W / 2) + 2; x++) for (let y = 0; y < 4; y++) set(x, y, 0);
+    if (mode === 'ball') for (const x of [Math.floor(W / 2) - 3, Math.floor(W / 2) + 3]) for (const y of [0, 1, H - 2, H - 1]) set(x, y, 4);
     const seen = reachable(map, W, H, spawns[0]);
     if (spawns.every(p => seen[Math.floor(p.y) * W + Math.floor(p.x)]) && seen[Math.floor(H / 2) * W + Math.floor(W / 2)]) return { W, H, map, spawns };
   }
@@ -319,7 +320,7 @@ class Room {
       case 'arrow': this.bullet(p, a, { dmg: d, range, speed: 17, grow: true }); break;
       case 'feather': this.bullet(p, a, { dmg: 1600, range: 16, speed: 20, pierce: true, slow: 2.5, size: 0.4, breaks: true }); break;
       case 'medic': this.bullet(p, a, { dmg: d, range, speed: 11, size: 0.3, heal: 700, bounce: 2 }); break;
-      case 'garden': zone(2.6, 5, 800, 180); break;
+      case 'garden': zone(2.6, 8, 800, 180); break;
       case 'boomerang': this.bullet(p, a, { dmg: d, range, speed: 13, size: 0.3, pierce: true, back: true }); break;
       case 'ringthrow': for (let i = 0; i < 8; i++) this.bullet(p, a + i * Math.PI / 4, { dmg: d * 1.2, range, speed: 13, size: 0.3, pierce: true, back: true }); break;
       case 'chain': this.bullet(p, a, { dmg: d, range, speed: 15, size: 0.22, chain: 2 }); break;
@@ -331,7 +332,7 @@ class Room {
       case 'daggers': salvo(2, 0.08, i => this.bullet(p, a + (i ? 0.08 : -0.08), { dmg: d, range, speed: 16 })); break;
       case 'dash': p.dash = { vx: Math.cos(a) * 16, vy: Math.sin(a) * 16, t: 0.35, hits: new Set(), dmg: 900 * this.power(p) }; break;
       case 'stars': fan(3, 0.2, { dmg: d, range, speed: 15, size: 0.2 }); break;
-      case 'vanish': p.invis = 4; p.sprint = 4; break;
+      case 'vanish': p.invis = 8; p.sprint = 8; break;
       case 'cluster': lob(tx, ty, d, 1.1, { split: true }); break;
       case 'meteor': salvo(6, 0.18, () => lob(tx + rnd(-2, 2), ty + rnd(-2, 2), 900, 1.4)); break;
       case 'sting': salvo(5, 0.07, i => this.bullet(p, a + (i - 2) * 0.04, { dmg: d, range, speed: 14, size: 0.14, poison: 90 })); break;
@@ -345,10 +346,10 @@ class Room {
         }
         break; }
       case 'flame': salvo(6, 0.05, i => this.bullet(p, a + (i % 3 - 1) * 0.14, { dmg: d, range, speed: 11, size: 0.3, pierce: true, poison: 60 })); break;
-      case 'inferno': zone(2.8, 4, 0, 650); break;
+      case 'inferno': zone(2.8, 7, 0, 650); break;
       case 'bats': this.bullet(p, a, { dmg: d, range, speed: 12, size: 0.3, steal: 0.5 }); break;
       case 'swarm': fan(7, 0.16, { dmg: d, range: range + 1, speed: 12, size: 0.3, steal: 0.6, pierce: true }); break;
-      case 'mines': for (let i = -1; i <= 1; i++) this.mines.push({ owner: p, team: p.team, x: p.x + Math.cos(a + i * 0.8) * 1.5, y: p.y + Math.sin(a + i * 0.8) * 1.5, arm: 0.8, t: 20, dmg: 1200 * this.power(p) }); break;
+      case 'mines': for (let i = -1; i <= 1; i++) this.mines.push({ owner: p, team: p.team, x: p.x + Math.cos(a + i * 0.8) * 1.5, y: p.y + Math.sin(a + i * 0.8) * 1.5, arm: 0.8, t: 35, dmg: 1200 * this.power(p) }); break;
       case 'wave': this.bullet(p, a, { dmg: d, range, speed: 10, size: 0.25, spread: 1.2, pierce: true }); break;
       case 'tsunami': this.bullet(p, a, { dmg: 1400, range: 10, speed: 10, size: 0.9, spread: 2, pierce: true, knock: 12, breaks: true }); break;
       case 'healnova':
@@ -359,7 +360,7 @@ class Room {
   }
   hyper(p) {
     if (p.dead || this.intro > 0 || !p.hasHyp || p.hc < 100) return;
-    p.hc = 0; p.hyper = 8;
+    p.hc = 0; p.hyper = 12;
     this.events.push({ e: 'super', x: p.x, y: p.y, k: p.hero });
   }
   gadget(p) {
@@ -486,6 +487,7 @@ class Room {
       else if (p.big) this.bossBot(p);
       else if (p.mini) this.miniBot(p);
       else if (!p.conn) this.bot(p);
+      if (this.mode === 'training' && p.conn && !(p.hyper > 0)) p.hc = 100;
       else if (p.input) { p.mx = p.input.x; p.my = p.input.y; }
       p.hyper = Math.max(0, (p.hyper || 0) - dt); p.cd -= dt; p.shield = Math.max(0, p.shield - dt); p.slow = Math.max(0, p.slow - dt); p.sprint = Math.max(0, p.sprint - dt);
       p.gfx = Math.max(0, (p.gfx || 0) - dt);
@@ -614,10 +616,10 @@ class Room {
       o.cd = 0.8;
       Object.assign(o.gun, { x: o.x, y: o.y });
       const a = Math.atan2(foe.y - o.y, foe.x - o.x);
-      for (const off of [-0.14, 0, 0.14]) this.bullet(o.gun, a + off, { dmg: 320, range: 8, speed: 10, size: 0.22, k: 'turret', pierce: false });
+      for (const off of [-0.14, 0, 0.14]) this.bullet(o.gun, a + off, { dmg: 160, range: 8, speed: 10, size: 0.22, k: 'turret', pierce: false });
     }
     for (const t of this.turrets) {
-      t.cd -= dt; t.hp -= 60 * dt;
+      t.cd -= dt; t.hp -= 35 * dt;
       if (t.fly) {
         const g = this.enemies(t.team).filter(q => this.sees(t.team, q)).sort((a, b) => dist(t, a) - dist(t, b))[0] || t.owner;
         const l = dist(t, g); if (l > 2) { t.x += (g.x - t.x) / l * 3 * dt; t.y += (g.y - t.y) / l * 3 * dt; }
@@ -670,13 +672,13 @@ class Room {
       const o = this.players.find(p => p.id === b.owner);
       if (o) { b.x = o.x + Math.cos(o.dir) * 0.5; b.y = o.y + Math.sin(o.dir) * 0.5; }
       else {
-        const solid = (x, y) => [1, 4].includes(this.tile(x, y)) && !(x >= this.W / 2 - 2 && x <= this.W / 2 + 2 && (y < 0 || y >= this.H));
+        const solid = (x, y) => [1, 4].includes(this.tile(x, y)) && !(x >= this.W / 2 - 2.5 && x <= this.W / 2 + 2.5 && (y < 0 || y >= this.H));
         if (solid(b.x + b.vx * dt, b.y)) b.vx *= -0.8; else b.x += b.vx * dt;
         if (solid(b.x, b.y + b.vy * dt)) b.vy *= -0.8; else b.y += b.vy * dt;
         b.vx *= 0.95; b.vy *= 0.95;
         if (b.lock <= 0) { const p = this.players.find(q => !q.dead && !q.leap && dist(q, b) < 0.75); if (p) b.owner = p.id; }
       }
-      if (Math.abs(b.x - this.W / 2) < 2 && (b.y < 1 || b.y > this.H - 1)) {
+      if (Math.abs(b.x - this.W / 2) < 2.5 && (b.y < 1 || b.y > this.H - 1)) {
         const team = b.y < 1 ? 0 : 1;
         this.score[team]++; b.owner = 0; b.vx = b.vy = 0; b.y = this.H / 2; b.x = this.W / 2;
         this.events.push({ e: 'goal', team });
@@ -835,6 +837,7 @@ function onMessage(conn, m) {
     conn.player.wins = clamp(num((m.allwins || {})[room.mode]) | 0, 0, 30);
     conn.player.boost = 1 + (clamp(num(m.lvl) | 0, 1, 10) - 1) * 0.08;
     conn.player.hasGad = !!m.gad; conn.player.hasHyp = !!m.hyp;
+    if (room.mode === 'training') Object.assign(conn.player, { boost: 1.72, hasGad: true, hasHyp: true });
     conn.room = room; room.players.push(conn.player);
     return room.lobbyInfo();
   }
