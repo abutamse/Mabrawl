@@ -80,6 +80,13 @@ button:disabled{opacity:.45}
 #partybar .fig{width:58px;font-size:9px;line-height:1.2;padding:1px;flex:none}
 #partybar .fig canvas{width:42px;height:42px}
 #plist .fig{width:auto}
+#end h1{animation:pop .6s cubic-bezier(.2,1.8,.4,1) both}
+#end .fig{animation:rise .5s ease-out both}
+#end .fig:nth-child(2){animation-delay:.12s}#end .fig:nth-child(3){animation-delay:.24s}
+.card{animation:rise .3s ease-out backwards}
+button:active{transform:scale(.93)}
+@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+@keyframes rise{from{transform:translateY(30px);opacity:0}}
 </style>
 </head>
 <body>
@@ -412,7 +419,7 @@ function friendOptions() {
 }
 
 // ---------- Gruppe ----------
-const myInfo = () => ({ name: $('name').value, hero, allwins: P.w || {}, gad: !!P.b[hero]?.g, hyp: !!P.b[hero]?.h && P.b[hero].l >= 10 });
+const myInfo = () => ({ name: $('name').value, hero, allwins: P.w || {}, lvl: P.b[hero]?.l || 1, gad: !!P.b[hero]?.g, hyp: !!P.b[hero]?.h && P.b[hero].l >= 10 });
 function partyList(el, small) {
   const S = P2P.S;
   el.innerHTML = '';
@@ -601,7 +608,9 @@ function onMsg(m) {
     if (P2P.S.role === 'guest') { if (offline) SIM.onMessage(local, { t: 'leave' }); offline = false; G = null; }
     sticks.clear(); keys.clear();
     played = m.players.find(p => p.id === m.you).hero;
-    G = { ...m, s: null, ents: new Map(), shots: new Map(), fx: [], shake: 0, cam: null, emo: {}, banner: modeName(m.mode), bannerT: 2, roster: new Map(m.players.map(p => [p.id, p])), feed: [] };
+    const flip = m.team === 1 && !['showdown', 'duo', 'training', 'boss'].includes(m.mode);
+    if (flip) m = { ...m, map: Array.from({ length: m.H }, (_, r) => Array.from(m.map.slice((m.H - 1 - r) * m.W, (m.H - r) * m.W))).flat() };
+    G = { ...m, flip, s: null, ents: new Map(), shots: new Map(), fx: [], shake: 0, cam: null, emo: {}, banner: modeName(m.mode), bannerT: 2, roster: new Map(m.players.map(p => [p.id, p])), feed: [] };
     ground = null; resize(); sound('super');
     if (m.intro) {
       const all = m.players.filter(p => !p.mini), mine = all.filter(p => p.team === m.team), foes = all.filter(p => p.team !== m.team);
@@ -611,7 +620,12 @@ function onMsg(m) {
     } else show('');
   } else if (m.t === 's' && G) onState(m);
   else if (m.t === 'end' && G) {
+    const game = G, before = total();
     reward(m, G.mode);
+    const gain = total() - before;
+    G.banner = tr(m.result); G.bannerT = 9; sticks.clear(); keys.clear(); sound(m.result === 'win' ? 'goal' : 'click');
+    setTimeout(() => {
+    if (G !== game) return;
     $('etitle').textContent = tr(m.result);
     $('einfo').textContent = (G.mode === 'showdown' || G.mode === 'duo' ? `${tr('place')} ${m.rank} · ` : '') + `${m.trophies >= 0 ? '+' : ''}${m.trophies} ${tr('trophies')}`;
     const el = $('etable'); el.innerHTML = '<div class="figs"></div><div class="figs"></div>';
@@ -619,7 +633,28 @@ function onMsg(m) {
     if (G.mode === 'showdown' || G.mode === 'duo') { el.children[1].remove(); figures(el.children[0], m.stats, G.team, G.you, true); }
     else { figures(el.children[0], m.stats.filter(same), G.team, G.you, true); figures(el.children[1], m.stats.filter(p => !same(p)), G.team, G.you, true); }
     $('again').textContent = tr(P2P.S.role ? 'togroup' : 'again');
-    G = null; sticks.clear(); keys.clear(); menuStats(); show('end');
+    G = null; sticks.clear(); keys.clear(); menuStats(); show('end'); trophyFly(before, gain);
+    }, 2200);
+  }
+}
+function trophyFly(before, gain) {
+  let c = $('tcount');
+  if (!c) { c = document.createElement('h2'); c.id = 'tcount'; $('etitle').before(c); }
+  let now = before; c.textContent = `🏆 ${now}`;
+  for (let i = 0; i < Math.abs(gain); i++) {
+    const t = document.createElement('div'); t.textContent = '🏆';
+    t.style.cssText = 'position:fixed;left:50%;top:50%;font-size:48px;z-index:99;pointer-events:none;opacity:0';
+    if (gain < 0) t.style.filter = 'hue-rotate(300deg) saturate(3)';
+    document.body.append(t);
+    const r = c.getBoundingClientRect(), dx = r.left + r.width / 2 - innerWidth / 2, dy = r.top - innerHeight / 2, side = (i % 2 ? 1 : -1) * 70;
+    t.animate([
+      { transform: 'translate(-50%,-50%) scale(0)', opacity: 0 },
+      { transform: `translate(calc(-50% + ${side}px),-50%) scale(1.5)`, opacity: 1, offset: 0.35 },
+      { transform: `translate(calc(-50% + ${dx}px),${dy}px) scale(.6)`, opacity: 1 }
+    ], { duration: 900, delay: 300 + i * 250, easing: 'ease-in-out' }).onfinish = () => {
+      t.remove(); now += Math.sign(gain); c.textContent = `🏆 ${now}`; sound('click');
+      c.animate([{ transform: 'scale(1.4)', color: gain > 0 ? '#ffd83d' : '#ff5050' }, { transform: 'scale(1)' }], 220);
+    };
   }
 }
 let tick = 0;
@@ -630,14 +665,25 @@ setInterval(() => {
   if (room.state === 'play' && ++tick % 2 === 0) room.broadcast();
 }, SIM.TICK * 1000);
 
+// Team 1 startet oben: Ansicht spiegeln, damit man immer unten anfaengt
+function flipState(m) {
+  const H = G.H, y = (a, ...i) => { const c = a.slice(); for (const n of i) c[n] = H - c[n]; return c; };
+  return { ...m,
+    p: m.p.map(a => { const c = y(a, 2); c[5] = -c[5]; return c; }),
+    s: m.s.map(a => y(a, 2)), b: m.b.map(a => y(a, 1, 3)), mi: m.mi.map(a => y(a, 1)),
+    z: m.z.map(a => y(a, 1)), tu: m.tu.map(a => y(a, 1)), bx: m.bx.map(a => y(a, 1)),
+    it: m.it.map(a => y(a, 1)), sf: m.sf.map(a => y(a, 1)), hz: m.hz && y(m.hz, 1), ball: m.ball && y(m.ball, 1),
+    ev: m.ev.map(e => e.y === undefined ? e : { ...e, y: e.e === 'build' || e.e === 'break' ? H - 1 - e.y : H - e.y }) };
+}
 function onState(m) {
+  if (G.flip) m = flipState(m);
   G.s = m;
   const seen = new Set();
-  for (const [id, x, y, hp, maxhp, dir, gems, shield, air, bush, stun] of m.p) {
+  for (const [id, x, y, hp, maxhp, dir, gems, shield, air, bush, stun, hyp, gfx] of m.p) {
     seen.add(id);
     let e = G.ents.get(id);
     if (!e || Math.hypot(e.tx - x, e.ty - y) > 4) G.ents.set(id, e = { x, y, walk: 0 });
-    Object.assign(e, { tx: x, ty: y, hp, maxhp, dir, gems, shield, air, bush, stun, id });
+    Object.assign(e, { tx: x, ty: y, hp, maxhp, dir, gems, shield, air, bush, stun, hyp, gfx, id });
   }
   for (const id of G.ents.keys()) if (!seen.has(id)) G.ents.delete(id);
   const sh = new Map();
@@ -689,7 +735,7 @@ function buttons() {
 const inside = (b, x, y, m = 1.15) => Math.hypot(x - b.x, y - b.y) < b.r * m;
 const toWorld = (x, y) => [(x - VW / 2) / T + G.cam.x, (y - VH / 2) / T + G.cam.y];
 const myEnt = () => G && G.ents.get(G.you);
-function fire(a, f, sup, auto) { send({ t: 'atk', a, f, sup, auto }); }
+function fire(a, f, sup, auto) { send({ t: 'atk', a: G && G.flip ? -a : a, f, sup, auto }); }
 
 cv.addEventListener('pointerdown', e => {
   if (!G || !G.cam) return;
@@ -755,7 +801,7 @@ function moveVector() {
 }
 setInterval(() => {
   if (!G) return;
-  const [x, y] = moveVector(); send({ t: 'in', x, y });
+  const [x, y] = moveVector(); send({ t: 'in', x, y: G.flip ? -y : y });
   if (mouse.down && G.cam && myEnt() && performance.now() - mouse.last > 450) {
     mouse.last = performance.now();
     const me = myEnt(), [wx, wy] = toWorld(mouse.x, mouse.y);
@@ -898,6 +944,12 @@ function frame(now) {
     ctx.globalAlpha = e.bush && ally ? 0.55 : 1;
     ctx.beginPath(); ctx.ellipse(X(e.x), Y(e.y + 0.3), T * 0.45, T * 0.25, 0, 0, 7); ctx.fillStyle = '#0004'; ctx.fill();
     if (!mine) { ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke(); }
+    if (e.hyp > 0) { // Aura, die langsam ausklingt
+      const a = Math.min(1, e.hyp / 3), w = 1 + Math.sin(performance.now() / 120) * 0.12;
+      ctx.globalAlpha = a * 0.55; circle(ctx, sx, sy - T * 0.15, T * 0.85 * w * size, '#b44cff'); ctx.globalAlpha = 1;
+      if (Math.random() < a * 0.35) burst(e.x, e.y, '#d28bff', 1, 2);
+    }
+    if (e.gfx > 0) { ctx.beginPath(); ctx.arc(sx, sy - T * 0.15, T * (0.65 + (e.gfx * 1.5 % 1) * 0.4), 0, 7); ctx.lineWidth = 4; ctx.strokeStyle = '#5cff9a'; ctx.stroke(); }
     ctx.save(); ctx.translate(sx, sy - T * 0.1); drawHero(ctx, p.hero, T * 0.85 * size, e.dir, e.walk); ctx.restore();
     ctx.globalAlpha = 1;
     if (e.stun) label('💫', sx, sy - T * 0.9, T * 0.5);
@@ -981,8 +1033,10 @@ function hud(S, dt) {
   stick(B.atk, '#d9453399', tr('attack'), 'atk');
   stick(B.sup, S.me.sup >= 100 ? '#ffc400ee' : '#4449', S.me.sup >= 100 ? tr('super') : S.me.sup + '%', 'sup');
   if (S.me.sup < 100) { ctx.beginPath(); ctx.arc(B.sup.x, B.sup.y, B.sup.r, -Math.PI / 2, -Math.PI / 2 + S.me.sup / 100 * Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = '#ffc400'; ctx.stroke(); }
-  if (S.me.gad >= 0) { circle(ctx, B.gad.x, B.gad.y, B.gad.r, S.me.gad ? '#2fbf55cc' : '#4446', 4); label('✚' + S.me.gad, B.gad.x, B.gad.y, B.gad.r * 0.7); }
-  if (S.me.hc >= 0) { circle(ctx, B.hyp.x, B.hyp.y, B.hyp.r, S.me.hy || S.me.hc >= 100 ? '#b44cffee' : '#4446', 4); label(S.me.hy || S.me.hc >= 100 ? '⚡' : S.me.hc + '%', B.hyp.x, B.hyp.y, B.hyp.r * 0.6); }
+  if (S.me.gad >= 0) { circle(ctx, B.gad.x, B.gad.y, B.gad.r, S.me.gad ? '#4446' : '#2fbf55cc', 4); label(S.me.gad ? S.me.gad : '✚', B.gad.x, B.gad.y, B.gad.r * 0.7);
+    if (S.me.gad) { ctx.beginPath(); ctx.arc(B.gad.x, B.gad.y, B.gad.r, -Math.PI / 2, -Math.PI / 2 + (1 - S.me.gad / 20) * Math.PI * 2); ctx.lineWidth = 5; ctx.strokeStyle = '#2fbf55'; ctx.stroke(); } }
+  if (S.me.hc >= 0) { circle(ctx, B.hyp.x, B.hyp.y, B.hyp.r, S.me.hy || S.me.hc >= 100 ? '#b44cffee' : '#4446', 4); label(S.me.hy || S.me.hc >= 100 ? '⚡' : S.me.hc + '%', B.hyp.x, B.hyp.y, B.hyp.r * 0.6);
+    const q = S.me.hy ? S.me.hy / 8 : S.me.hc / 100; ctx.beginPath(); ctx.arc(B.hyp.x, B.hyp.y, B.hyp.r, -Math.PI / 2, -Math.PI / 2 + q * Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = '#e29bff'; ctx.stroke(); }
   for (const s of sticks.values()) if (s.kind === 'move') {
     circle(ctx, s.ox, s.oy, s.r, '#fff2', 3);
     const dx = s.x - s.ox, dy = s.y - s.oy, l = Math.hypot(dx, dy) || 1, m = Math.min(l, s.r);
