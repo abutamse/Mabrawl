@@ -135,6 +135,12 @@ class Room {
     this.level = Math.max(0, ...this.humans().map(p => [50, 100, 200, 300, 450, 600, 1000].filter(s => p.tr > s).length));
     this.tier = Math.max(0, ...this.humans().map(p => p.wins || 0));
     this.level = Math.min(7, this.level + Math.floor(this.tier / 3));
+    // Gruppe "zusammen": Freunde auf die Plaetze von Team 0 verteilen
+    if (this.together && M.teams === 2) {
+      const order = [...this.players.filter(p => p.conn), ...this.players.filter(p => !p.conn)], half = Math.ceil(order.length / 2);
+      this.players = [];
+      for (let i = 0; i < half; i++) { this.players.push(order[i]); if (order[half + i]) this.players.push(order[half + i]); }
+    }
     let n0 = 0, n1 = 0;
     this.players.forEach((p, i) => {
       p.team = M.teams === 1 ? 0 : M.teams === 2 ? i % 2 : this.mode === 'duo' ? Math.floor(i / 2) : i;
@@ -794,6 +800,7 @@ function onMessage(conn, m) {
       if (MODES[mode].teams === 2) max -= max % 2;
       const theme = num(m.theme) | 0;
       room = new Room('f:' + code, mode, code, max, theme >= 0 && theme < 4 ? theme : -1);
+      room.together = !!m.together;
       rooms.set(room.key, room);
     } else {
       room = new Room('s:' + nextId++, mode, '');
