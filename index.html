@@ -87,6 +87,7 @@ button:disabled{opacity:.45}
 button:active{transform:scale(.93)}
 @keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
 @keyframes rise{from{transform:translateY(30px);opacity:0}}
+#dropbtn{display:none}
 </style>
 </head>
 <body>
@@ -340,7 +341,7 @@ function openDrop() {
   if (Math.random() < .15 + end * .12) got.push(prize(end));
   if (got.length > 1 && Math.random() < end * .12) got.push(prize(end));
   save(); menuStats(); P2P.update();
-  const o = document.createElement('div');
+  const o = document.createElement('div'); o.id = 'dropov';
   o.style.cssText = 'position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;text-align:center;padding:12px;color:#fff;font-weight:900;overflow:auto;touch-action:manipulation';
   o.innerHTML = '<div style="font-size:34vmin;line-height:1;text-shadow:0 0 30px #fff">★</div><div style="font-size:9vmin"></div><div></div>';
   const [star, title, info] = o.children;
@@ -389,8 +390,37 @@ function gadText(g) {
 function questScreen() {
   newQuests(); show('quests');
   const min = Math.ceil((P.qt + QEVERY - Date.now()) / 60000);
-  $('questlist').innerHTML = P.qs.map(q => { const x = QUESTS[q.i]; return `<div class="card item"><span>${x[L()]}</span><b>${q.n}/${x[2]} → ${x[3]} 🪙 + 1 ⭐</b></div>`; }).join('') + `<p style="text-align:center">${P.qs.length >= QMAX ? (L() ? 'القائمة ممتلئة' : 'Liste voll: erledige eine Aufgabe') : (L() ? `مهمة جديدة خلال ${min} دقيقة` : `Neue Aufgabe in ${min} Minuten`)}</p>`;
+  $('questlist').innerHTML = P.qs.map((q, i) => { const x = QUESTS[q.i]; return `<div class="card item"><span>${x[L()]}</span><b>${q.n}/${x[2]} → ${x[3]} 🪙 + 1 ⭐</b>${q.n >= x[2] ? `<button class="small" data-q="${i}">${tr('claim')}</button>` : ''}</div>`; }).join('') + `<p style="text-align:center">${P.qs.length >= QMAX ? (L() ? 'القائمة ممتلئة' : 'Liste voll: erledige eine Aufgabe') : (L() ? `مهمة جديدة خلال ${min} دقيقة` : `Neue Aufgabe in ${min} Minuten`)}</p>`;
 }
+$('questlist').addEventListener('click', e => {
+  const btn = e.target.closest('[data-q]'); if (!btn) return;
+  const q = P.qs[btn.dataset.q], x = q && QUESTS[q.i];
+  if (!x || q.n < x[2]) return;
+  P.c += x[3]; P.sd = (P.sd || 0) + 1; P.qs.splice(btn.dataset.q, 1);
+  while (P.qs.length < 3) addQuest();
+  save(); menuStats(); questScreen(); coinFly();
+});
+// Muenzen fliegen aus der Mitte zum Muenzstand
+function coinFly() {
+  let c = $('qcoins');
+  if (!c) { c = document.createElement('h2'); c.id = 'qcoins'; $('questlist').before(c); }
+  c.textContent = `🪙 ${P.c}`; flying = true;
+  const r = c.getBoundingClientRect();
+  for (let i = 0; i < 10; i++) {
+    const d = document.createElement('div'); d.textContent = '🪙';
+    d.style.cssText = 'position:fixed;left:50%;top:50%;font-size:40px;z-index:40;pointer-events:none';
+    document.body.append(d);
+    d.animate([{ transform: 'translate(-50%,-50%) scale(0)' }, { transform: `translate(${(i % 5 - 2) * 40}px,${(i % 3 - 1) * 40}px) scale(1.4)`, offset: 0.35 },
+      { transform: `translate(${r.left + r.width / 2 - innerWidth / 2}px,${r.top - innerHeight / 2}px) scale(.5)` }],
+      { duration: 900, delay: i * 70, fill: 'backwards', easing: 'ease-in' }).onfinish = () => { d.remove(); sound('click'); if (i === 9) flying = false; };
+  }
+}
+// Stardrops kommen von allein, sobald man nicht im Spiel ist (nacheinander)
+let flying = false;
+setInterval(() => {
+  if (G || flying || !P.sd || document.getElementById('dropov')) return;
+  if (['menu', 'road', 'quests'].some(id => getComputedStyle($(id)).display !== 'none')) openDrop();
+}, 800);
 function portrait(cv, k) { const c = cv.getContext('2d'), w = cv.width; c.clearRect(0, 0, w, w); c.save(); c.translate(w / 2, w * 0.6); drawHero(c, k, w * 0.36, Math.PI / 2 - 0.35, 0); c.restore(); }
 function menuStats() {
   const b = P.b[hero] || { t: 0, l: 1 };
@@ -506,14 +536,8 @@ function reward(m, md) {
   P.c += m.result === 'win' ? 20 : 5;
   newQuests();
   for (const q of P.qs) {
-    const x = QUESTS[q.i]; q.n += x[4](m, md);
-    if (q.n >= x[2]) {
-      P.c += x[3]; P.sd = (P.sd || 0) + 1;
-      q.done = true;
-    }
+    const x = QUESTS[q.i]; q.n = Math.min(x[2], q.n + x[4](m, md));
   }
-  P.qs = P.qs.filter(q => !q.done);
-  while (P.qs.length < 3) addQuest();
   save();
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
@@ -758,7 +782,7 @@ cv.addEventListener('pointerdown', e => {
   if (inside(B.sup, x, y)) { kind = 'sup'; ox = B.sup.x; oy = B.sup.y; }
   else if (x < VW * 0.45) kind = 'move';
   else { kind = 'atk'; if (inside(B.atk, x, y, 1.6)) { ox = B.atk.x; oy = B.atk.y; } }
-  sticks.set(e.pointerId, { kind, ox, oy, x, y, r, dragged: false });
+  sticks.set(e.pointerId, { kind, ox, oy, x, y, r, dragged: false, t0: performance.now() });
   try { cv.setPointerCapture(e.pointerId); } catch {}
 });
 cv.addEventListener('pointermove', e => {
@@ -773,7 +797,8 @@ function release(e, cancel) {
   sticks.delete(e.pointerId);
   if (cancel || s.kind === 'move' || !G) return;
   const dx = s.x - s.ox, dy = s.y - s.oy, d = Math.hypot(dx, dy), sup = s.kind === 'sup';
-  if (d > s.r * 0.35) fire(Math.atan2(dy, dx), Math.min(1, d / (s.r * 1.4)), sup, false);
+  if (performance.now() - s.t0 < 500) fire(0, 0, sup, true);
+  else if (d > s.r * 0.35) fire(Math.atan2(dy, dx), Math.min(1, d / (s.r * 1.4)), sup, false);
   else if (!s.dragged) fire(0, 0, sup, true); // zurueckziehen = abbrechen
 }
 cv.addEventListener('pointerup', e => release(e, false));
@@ -855,7 +880,7 @@ function gem(x, y, s) {
 function aimPreview(me, sx, sy) {
   const k = G.roster.get(G.you).hero, H = HEROES[k];
   for (const s of sticks.values()) {
-    if (s.kind === 'move' || Math.hypot(s.x - s.ox, s.y - s.oy) < s.r * 0.35) continue;
+    if (s.kind === 'move' || performance.now() - s.t0 < 500 || Math.hypot(s.x - s.ox, s.y - s.oy) < s.r * 0.35) continue;
     const a = Math.atan2(s.y - s.oy, s.x - s.ox), f = Math.min(1, Math.hypot(s.x - s.ox, s.y - s.oy) / (s.r * 1.4)), col = s.kind === 'sup' ? '#ffd83d66' : '#ffffff55';
     const type = s.kind === 'sup' ? H.super : H.atk;
     ctx.save(); ctx.translate(sx, sy); ctx.rotate(a); ctx.fillStyle = col;
@@ -1036,7 +1061,7 @@ function hud(S, dt) {
   if (S.me.gad >= 0) { circle(ctx, B.gad.x, B.gad.y, B.gad.r, S.me.gad ? '#4446' : '#2fbf55cc', 4); label(S.me.gad ? S.me.gad : '✚', B.gad.x, B.gad.y, B.gad.r * 0.7);
     if (S.me.gad) { ctx.beginPath(); ctx.arc(B.gad.x, B.gad.y, B.gad.r, -Math.PI / 2, -Math.PI / 2 + (1 - S.me.gad / 20) * Math.PI * 2); ctx.lineWidth = 5; ctx.strokeStyle = '#2fbf55'; ctx.stroke(); } }
   if (S.me.hc >= 0) { circle(ctx, B.hyp.x, B.hyp.y, B.hyp.r, S.me.hy || S.me.hc >= 100 ? '#b44cffee' : '#4446', 4); label(S.me.hy || S.me.hc >= 100 ? '⚡' : S.me.hc + '%', B.hyp.x, B.hyp.y, B.hyp.r * 0.6);
-    const q = S.me.hy ? S.me.hy / 8 : S.me.hc / 100; ctx.beginPath(); ctx.arc(B.hyp.x, B.hyp.y, B.hyp.r, -Math.PI / 2, -Math.PI / 2 + q * Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = '#e29bff'; ctx.stroke(); }
+    const q = S.me.hy ? S.me.hy / 12 : S.me.hc / 100; ctx.beginPath(); ctx.arc(B.hyp.x, B.hyp.y, B.hyp.r, -Math.PI / 2, -Math.PI / 2 + q * Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = '#e29bff'; ctx.stroke(); }
   for (const s of sticks.values()) if (s.kind === 'move') {
     circle(ctx, s.ox, s.oy, s.r, '#fff2', 3);
     const dx = s.x - s.ox, dy = s.y - s.oy, l = Math.hypot(dx, dy) || 1, m = Math.min(l, s.r);
