@@ -360,11 +360,11 @@ function openDrop() {
       const up = shown < end && (end - shown > 3 - taps || Math.random() < .5);
       if (up) shown += taps === 3 ? end - shown : 1;
       paint(); sound(up ? 'super' : 'pick');
-      star.animate([{ transform: 'scale(1) rotate(0)' }, { transform: `scale(${up ? 1.6 : 1.25}) rotate(${up ? 360 : 25}deg)` }, { transform: 'scale(1) rotate(0)' }], { duration: 450, easing: 'ease-out' });
+      star.animate([{ transform: 'scale(1) rotate(0deg)' }, { transform: `scale(${up ? 1.6 : 1.25}) rotate(180deg)` }, { transform: 'scale(1) rotate(360deg)' }], { duration: 350, easing: 'ease-in-out' });
       return;
     }
     sound('super'); star.style.fontSize = '12vmin'; info.textContent = 'antippen zum Schliessen';
-    star.animate([{ transform: 'scale(6) rotate(180deg)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 400 });
+    star.animate([{ transform: 'scale(6) rotate(-360deg)', opacity: 0 }, { transform: 'scale(1) rotate(0deg)', opacity: 1 }], { duration: 400 });
     got.forEach((g, n) => {
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:5vmin;background:#0006;border-radius:14px;padding:8px 14px';
@@ -709,11 +709,11 @@ function onState(m) {
   if (G.flip) m = flipState(m);
   G.s = m;
   const seen = new Set();
-  for (const [id, x, y, hp, maxhp, dir, gems, shield, air, bush, stun, hyp, gfx] of m.p) {
+  for (const [id, x, y, hp, maxhp, dir, gems, shield, air, bush, stun, hyp, gfx, burn] of m.p) {
     seen.add(id);
     let e = G.ents.get(id);
     if (!e || Math.hypot(e.tx - x, e.ty - y) > 4) G.ents.set(id, e = { x, y, walk: 0 });
-    Object.assign(e, { tx: x, ty: y, hp, maxhp, dir, gems, shield, air, bush, stun, hyp, gfx, id });
+    Object.assign(e, { tx: x, ty: y, hp, maxhp, dir, gems, shield, air, bush, stun, hyp, gfx, burn, id });
   }
   for (const id of G.ents.keys()) if (!seen.has(id)) G.ents.delete(id);
   const sh = new Map();
@@ -980,6 +980,7 @@ function frame(now) {
       ctx.globalAlpha = a * 0.55; circle(ctx, sx, sy - T * 0.15, T * 0.85 * w * size, '#b44cff'); ctx.globalAlpha = 1;
       if (Math.random() < a * 0.35) burst(e.x, e.y, '#d28bff', 1, 2);
     }
+    if (e.burn && Math.random() < 0.35) burst(e.x, e.y, e.burn === 1 ? '#ff7a1a' : '#6dff3a', 1, 1.5);
     if (e.gfx > 0) { ctx.beginPath(); ctx.arc(sx, sy - T * 0.15, T * (0.65 + (e.gfx * 1.5 % 1) * 0.4), 0, 7); ctx.lineWidth = 4; ctx.strokeStyle = '#5cff9a'; ctx.stroke(); }
     ctx.save(); ctx.translate(sx, sy - T * 0.1); drawHero(ctx, p.hero, T * 0.85 * size, e.dir, e.walk); ctx.restore();
     ctx.globalAlpha = 1;
@@ -1128,5 +1129,6 @@ HEROES = SIM.HEROES; if (!HEROES[hero] || !P.b[hero]) hero = 'nele'; if (!MODES_
 applyLang(); resize(); requestAnimationFrame(frame);
 navigator.storage?.persist?.(); // Spielstand nicht automatisch loeschen lassen
 </script>
+<script src="icons.js"></script>
 </body>
 </html>
