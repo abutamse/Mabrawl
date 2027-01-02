@@ -48,6 +48,8 @@ const GADGETS = {
   dana:['Feuerring',{ring:[12,220],shield:.5}], kraken:['Tintenwolke',{invis:1,slow:[4,3]}], glut:['Hitzewelle',{field:[3,5,0,450],sprint:1}],
 };
 // Eigene Hypercharge pro Figur: Beschreibung, Start (on), bei jeder Ult (su), dauerhaft (leech, regen, reload, aura, fast)
+// Nachbrennen: 1 = Feuer, 2 = Gift
+const DOT = { nox: 2, bibi: 2, glut: 1, dana: 1, pepper: 1 };
 const HYPERS = {
   nele:['Endlosnägel',{reload:3}], brocken:['Bergkoloss: Schockwelle und Heilung',{on:{heal:.5,nova:[3.5,600,1]}}],
   pepper:['Brennender Körper',{aura:400}], tueftel:['Ult stellt ein Geschütz auf',{su:{turret:2500}}],
@@ -216,7 +218,7 @@ class Room {
   respawn(p) {
     const H = HEROES[p.hero], hp = p.dummy ? p.dummy.hp : p.big ? p.big.hp : p.mini ? p.mini.hp : Math.round(H.hp * (p.boost || 1));
     Object.assign(p, { x: p.spawn.x, y: p.spawn.y, maxhp: hp, hp, ammo: 3, dead: 0, shield: 2, slow: 0, sprint: 0,
-      lastHit: -9, lastShot: -9, stun: 0, invis: 0, dot: null, dash: null, mx: 0, my: 0, dir: p.team === 1 ? Math.PI / 2 : -Math.PI / 2, queue: [], cd: 0, leap: null, kx: 0, ky: 0, think: 0, gfx: 0 });
+      lastHit: -9, lastShot: -9, stun: 0, invis: 0, dot: null, dash: null, mx: 0, my: 0, dir: p.team === 1 ? Math.PI / 2 : -Math.PI / 2, queue: [], cd: 0, leap: null, kx: 0, ky: 0, think: 0, gfx: 0, burn: null });
   }
   resetBall() { this.ball = { x: this.W / 2, y: this.H / 2, vx: 0, vy: 0, owner: 0, lock: 0 }; }
   tile(x, y) {
@@ -251,6 +253,7 @@ class Room {
     if (q.shield > 0) { this.events.push({ e: 'block', x: q.x, y: q.y }); return; }
     if (q.hyper > 0) amount *= 0.8;
     q.hp -= amount; q.lastHit = this.time;
+    if (by && by !== q && DOT[by.hero]) q.burn = { t: 3, by, k: DOT[by.hero], dps: (by.hyper > 0 ? 600 : 100 + clamp(((by.boost || 1) - 1) / 0.72, 0, 1) * 300) / 3 };
     if (by && by !== q && by.hyper > 0 && !by.dead) { const l = HEROES[by.hero]?.hfx.leech; if (l) by.hp = Math.min(by.maxhp, by.hp + amount * l); }
     this.events.push({ e: 'hit', x: q.x, y: q.y, v: Math.round(amount) });
     if (by && by !== q) by.sup = Math.min(100, by.sup + amount / 45);
@@ -519,6 +522,10 @@ class Room {
       if (this.mode === 'training' && p.conn && !(p.hyper > 0)) p.hc = 100;
       p.hyper = Math.max(0, (p.hyper || 0) - dt); p.cd -= dt; p.shield = Math.max(0, p.shield - dt); p.slow = Math.max(0, p.slow - dt); p.sprint = Math.max(0, p.sprint - dt);
       p.gfx = Math.max(0, (p.gfx || 0) - dt);
+      if (p.burn) {
+        if (p.dead || (p.burn.t -= dt) <= 0) p.burn = null;
+        else if (p.shield <= 0) { p.hp -= p.burn.dps * dt; p.lastHit = this.time; if (p.hp <= 0) { const by = p.burn.by; p.burn = null; this.kill(p, by); } }
+      }
       if (p.hyper > 0) {
         const h = HEROES[p.hero].hfx;
         if (h.fast) p.sprint = Math.max(p.sprint, 0.2);
@@ -808,7 +815,7 @@ class Room {
       const vis = this.players.filter(q => !q.dead && this.sees(me.team, q));
       me.conn.send({ t: 's', time: r(Math.max(0, MODES[this.mode].time - this.time)), score: this.score, gas: r(this.gas), round: this.round,
         hold: this.hold && { team: this.hold.team, t: Math.ceil(this.hold.t) },
-        p: vis.map(p => [p.id, r(p.x), r(p.y), Math.round(p.hp), p.maxhp, r(p.dir), this.mode === 'kopfgeld' ? p.stars : p.gems || p.cubes, p.shield > 0 ? 1 : 0, p.leap ? r(Math.sin(Math.PI * Math.min(1, p.leap.t))) : 0, this.tile(p.x, p.y) === 2 || p.invis > 0 ? 1 : 0, p.stun > 0 ? 1 : 0, r(p.hyper || 0), r(p.gfx || 0)]),
+        p: vis.map(p => [p.id, r(p.x), r(p.y), Math.round(p.hp), p.maxhp, r(p.dir), this.mode === 'kopfgeld' ? p.stars : p.gems || p.cubes, p.shield > 0 ? 1 : 0, p.leap ? r(Math.sin(Math.PI * Math.min(1, p.leap.t))) : 0, this.tile(p.x, p.y) === 2 || p.invis > 0 ? 1 : 0, p.stun > 0 ? 1 : 0, r(p.hyper || 0), r(p.gfx || 0), p.burn ? p.burn.k : 0]),
         me: { ammo: r(me.ammo), sup: Math.floor(me.sup), gad: me.hasGad ? Math.max(0, Math.ceil(20 - (this.time - (me.lastGadget ?? -99)))) : -1, hc: me.hasHyp ? Math.floor(me.hc || 0) : -1, hy: r(me.hyper || 0), dead: me.dead > 100 ? -1 : r(Math.max(0, me.dead)),
           speed: HEROES[me.hero].speed * (me.slow ? 0.55 : 1) * (me.sprint ? 1.4 : 1) * (me.hyper > 0 ? 1.2 : 1) },
         s: this.shots.map(s => [s.id, r(s.x), r(s.y), s.k, s.size, s.team]),
