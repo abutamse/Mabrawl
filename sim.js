@@ -253,7 +253,7 @@ class Room {
     if (q.shield > 0) { this.events.push({ e: 'block', x: q.x, y: q.y }); return; }
     if (q.hyper > 0) amount *= 0.8;
     q.hp -= amount; q.lastHit = this.time;
-    if (by && by !== q && DOT[by.hero]) q.burn = { t: 3, by, k: DOT[by.hero], dps: (by.hyper > 0 ? 600 : 100 + clamp(((by.boost || 1) - 1) / 0.72, 0, 1) * 300) / 3 };
+    if (by && by !== q && DOT[by.hero]) q.burn = this.burnOf(by);
     if (by && by !== q && by.hyper > 0 && !by.dead) { const l = HEROES[by.hero]?.hfx.leech; if (l) by.hp = Math.min(by.maxhp, by.hp + amount * l); }
     this.events.push({ e: 'hit', x: q.x, y: q.y, v: Math.round(amount) });
     if (by && by !== q) by.sup = Math.min(100, by.sup + amount / 45);
@@ -297,10 +297,13 @@ class Room {
       left: o.range, range: o.range, size: 0.18, dmg: 100, hits: new Set(), k: p.hero }, o, { dmg: o.dmg * this.power(p) }));
   }
 
+  burnOf(by) { return { t: 3, by, k: DOT[by.hero], dps: (by.hyper > 0 ? 600 : 100 + clamp(((by.boost || 1) - 1) / 0.72, 0, 1) * 300) / 3 }; }
+  // Schaden an Boxen, Tresoren und Geschützen, mit Nachbrennen
+  hitObj(o, dmg, by) { o.hp -= dmg; if (by && DOT[by.hero]) o.burn = this.burnOf(by); }
   nova(p, rad, dmg, stun) {
     this.events.push({ e: 'boom', x: p.x, y: p.y, r: rad });
     for (const q of this.enemies(p.team)) if (dist(p, q) < rad && !q.leap) { if (q.shield <= 0) q.stun = stun; this.damage(q, dmg, p); }
-    for (const b of [...this.boxes, ...this.safes]) if (b.team !== p.team && dist(p, b) < rad) b.hp -= dmg;
+    for (const b of [...this.boxes, ...this.safes]) if (b.team !== p.team && dist(p, b) < rad) this.hitObj(b, dmg, p);
   }
   attack(p, a, frac, isSuper) {
     if (p.dead || p.leap || p.dash || p.stun > 0 || this.intro > 0) return;
@@ -355,7 +358,7 @@ class Room {
       case 'vanish': p.invis = 8; p.sprint = 8; break;
       case 'cluster': lob(tx, ty, d, 1.1, { split: true }); break;
       case 'meteor': salvo(6, 0.18, () => lob(tx + rnd(-2, 2), ty + rnd(-2, 2), 900, 1.4)); break;
-      case 'sting': salvo(5, 0.07, i => this.bullet(p, a + (i - 2) * 0.04, { dmg: d, range, speed: 14, size: 0.14, poison: 90 })); break;
+      case 'sting': salvo(5, 0.07, i => this.bullet(p, a + (i - 2) * 0.04, { dmg: d, range, speed: 14, size: 0.14 })); break;
       case 'brick': this.bullet(p, a, { dmg: d, range, speed: 11, size: 0.45, knock: 4 }); break;
       case 'fortress': {
         const cx = p.x + Math.cos(a) * 2, cy = p.y + Math.sin(a) * 2;
@@ -365,7 +368,7 @@ class Room {
           if (x >= 0 && y >= 0 && x < this.W && y < this.H && this.map[n] === 0 && !busy) { this.map[n] = 1; this.events.push({ e: 'build', x, y }); }
         }
         break; }
-      case 'flame': salvo(6, 0.05, i => this.bullet(p, a + (i % 3 - 1) * 0.14, { dmg: d, range, speed: 11, size: 0.3, pierce: true, poison: 60 })); break;
+      case 'flame': salvo(6, 0.05, i => this.bullet(p, a + (i % 3 - 1) * 0.14, { dmg: d, range, speed: 11, size: 0.3, pierce: true })); break;
       case 'inferno': zone(2.8, 7, 0, 650); break;
       case 'bats': this.bullet(p, a, { dmg: d, range, speed: 12, size: 0.3, steal: 0.5 }); break;
       case 'swarm': fan(7, 0.16, { dmg: d, range: range + 1, speed: 12, size: 0.3, steal: 0.6, pierce: true }); break;
@@ -531,6 +534,7 @@ class Room {
         if (h.fast) p.sprint = Math.max(p.sprint, 0.2);
         if (h.regen) p.hp = Math.min(p.maxhp, p.hp + h.regen * dt);
         if (h.reload) p.ammo = Math.min(3, p.ammo + h.reload * dt);
+        if (h.aura) for (const o of [...this.boxes, ...this.safes]) if (o.team !== p.team && dist(p, o) < 2.5) this.hitObj(o, h.aura * dt, p);
         if (h.aura) for (const q of this.enemies(p.team)) if (dist(p, q) < 2.5 && !q.leap && q.shield <= 0) { q.hp -= h.aura * dt; q.lastHit = this.time; if (q.hp <= 0) this.kill(q, p); }
       }
       p.stun = Math.max(0, p.stun - dt); p.invis = Math.max(0, p.invis - dt);
@@ -550,13 +554,14 @@ class Room {
           p.leap = null; this.breakWall(p.x, p.y, 2);
           this.events.push({ e: 'boom', x: p.x, y: p.y, r: 2.4 });
           for (const q of this.enemies(p.team)) if (dist(p, q) < 2.4) this.damage(q, 1100 * this.power(p), p);
-          for (const b of [...this.boxes, ...this.safes]) if (b.team !== p.team && dist(p, b) < 2.4) b.hp -= 1500;
+          for (const b of [...this.boxes, ...this.safes]) if (b.team !== p.team && dist(p, b) < 2.4) this.hitObj(b, 1500, p);
         }
         continue;
       }
       if (p.dash) {
         const D = p.dash; D.t -= dt; this.move(p, D.vx * dt, D.vy * dt);
         for (const q of this.enemies(p.team)) if (!D.hits.has(q) && dist(p, q) < 1.1) { D.hits.add(q); this.damage(q, D.dmg, p); }
+        for (const o of [...this.turrets, ...this.boxes, ...this.safes]) if (o.team !== p.team && !D.hits.has(o) && dist(p, o) < 1.3) { D.hits.add(o); this.hitObj(o, D.dmg, p); }
         if (D.t <= 0) p.dash = null;
         continue;
       }
@@ -616,7 +621,7 @@ class Room {
         }
         for (const o of [...this.turrets, ...this.boxes, ...this.safes]) {
           if (o.team === s.team || s.hits.has(o) || dist(s, o) > 0.5 + s.size) continue;
-          o.hp -= s.dmg; s.hits.add(o);
+          this.hitObj(o, s.dmg, s.owner); s.hits.add(o);
           if (!s.pierce) return false;
         }
         if (s.left <= 0 && (!s.back || s.returning)) return false;
@@ -632,22 +637,24 @@ class Room {
       this.events.push({ e: 'boom', x: b.tx, y: b.ty, r: b.rad });
       if (b.split) for (let i = 0; i < 6; i++) this.bullet(b.owner, i * Math.PI / 3, { x: b.tx, y: b.ty, dmg: 300, range: 2.5, speed: 10, k: 'karl' });
       for (const q of this.enemies(b.team)) if (dist(at, q) < b.rad + R) this.damage(q, b.dmg, b.owner);
-      for (const o of [...this.turrets, ...this.boxes, ...this.safes]) if (o.team !== b.team && dist(at, o) < b.rad + 0.5) o.hp -= b.dmg;
+      for (const o of [...this.turrets, ...this.boxes, ...this.safes]) if (o.team !== b.team && dist(at, o) < b.rad + 0.5) this.hitObj(o, b.dmg, b.owner);
       return false;
     });
     this.mines = this.mines.filter(m => {
       m.t -= dt; m.arm -= dt;
-      if (m.arm > 0 || !this.enemies(m.team).some(q => dist(m, q) < 0.9)) return m.t > 0;
+      if (m.arm > 0 || ![...this.enemies(m.team), ...this.safes.filter(o => o.team !== m.team), ...this.boxes].some(q => dist(m, q) < 0.9)) return m.t > 0;
       this.events.push({ e: 'boom', x: m.x, y: m.y, r: 1.5 });
       for (const q of this.enemies(m.team)) if (dist(m, q) < 1.5) this.damage(q, m.dmg, m.owner);
+      for (const o of [...this.turrets, ...this.boxes, ...this.safes]) if (o.team !== m.team && dist(m, o) < 1.5) this.hitObj(o, m.dmg, m.owner);
       return false;
     });
     this.zones = this.zones.filter(z => {
       z.t -= dt;
       for (const q of this.players) if (!q.dead && dist(z, q) < z.r) {
         if (q.team === z.team) q.hp = Math.min(q.maxhp, q.hp + z.heal * dt);
-        else if (q.shield <= 0) { q.hp -= z.dps * dt; q.lastHit = this.time; if (q.hp <= 0) this.kill(q, z.owner); }
+        else if (q.shield <= 0) { q.hp -= z.dps * dt; q.lastHit = this.time; if (z.dps > 0 && DOT[z.owner.hero]) q.burn = this.burnOf(z.owner); if (q.hp <= 0) this.kill(q, z.owner); }
       }
+      if (z.dps > 0) for (const o of [...this.turrets, ...this.boxes, ...this.safes]) if (o.team !== z.team && dist(z, o) < z.r) this.hitObj(o, z.dps * dt, z.owner);
       return z.t > 0;
     });
     // Tresore schiessen selbst auf Gegner in der Naehe
@@ -672,6 +679,7 @@ class Room {
         this.bullet(t.owner, Math.atan2(foe.y - t.y, foe.x - t.x), { x: t.x, y: t.y, dmg: 320, range: 6.5, k: 'turret' });
       }
     }
+    for (const o of [...this.turrets, ...this.boxes, ...this.safes]) if (o.burn) { o.hp -= o.burn.dps * dt; if ((o.burn.t -= dt) <= 0) o.burn = null; }
     this.turrets = this.turrets.filter(t => t.hp > 0);
     this.boxes = this.boxes.filter(b => {
       if (b.hp > 0) return true;
