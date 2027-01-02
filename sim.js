@@ -38,15 +38,31 @@ const PRICES = { nele: 0, brocken: 600, pepper: 900, flitz: 1200, frosti: 1500, 
 for (const k in HEROES) HEROES[k].price = PRICES[k];
 // Eigenes Gadget pro Figur: Name und Wirkung
 const GADGETS = {
-  nele:['Druckluft',{sprint:2,ammo:1}], brocken:['Steinhaut',{shield:2.5}], pepper:['Chili-Suppe',{heal:.3,sprint:1.5}],
-  tueftel:['Ersatzteile',{ammo:3,heal:.15}], ulla:['Aufwind',{sprint:3.5}], moos:['Kräutertee',{heal:.45}],
-  rocco:['Doppelwurf',{ammo:2,sprint:2}], zisch:['Überspannung',{nova:[3,500,.8]}], frosti:['Eispanzer',{shield:1.5,nova:[2.5,200,1]}],
-  hanne:['Seemannsgarn',{heal:.25,shield:1}], flitz:['Blitzstart',{sprint:2.5,sup:15}], nox:['Schattenmantel',{invis:2.5}],
-  karl:['Pulverfass',{nova:[3,900,0]}], bibi:['Honigtopf',{heal:.25,sup:20}], mauri:['Bauhelm',{shield:1.8,ammo:1}],
-  vex:['Mondschein',{invis:1.5,heal:.2}], mimi:['Knallfrosch',{nova:[2.5,600,.4],ammo:1}], waldo:['Brandung',{nova:[3.5,350,.3],sprint:1.5}],
-  sanne:['Pflaster',{heal:.3,ammo:1}], toni:['Turbo',{sprint:2,shield:1}], droehn:['Zugabe',{sup:35}],
-  dana:['Schuppen',{shield:1.2,heal:.2}], kraken:['Tintenwolke',{invis:2,ammo:2}], glut:['Hitzewelle',{nova:[2.8,700,0],sprint:1}],
+  nele:['Druckluft',{sprint:1,ammo:3}], brocken:['Steinhaut',{shield:2.5}], pepper:['Chili-Suppe',{field:[2.5,4,0,500]}],
+  tueftel:['Mini-Geschütz',{turret:1500}], ulla:['Aufwind',{sprint:2,push:[3,12]}], moos:['Kräutertee',{field:[3,4,900,0]}],
+  rocco:['Wurfkreis',{ring:[8,350]}], zisch:['Überspannung',{nova:[3,500,.8]}], frosti:['Eiswind',{slow:[4.5,3],shield:1}],
+  hanne:['Enterhaken',{push:[5,-10]}], flitz:['Blitzstart',{sprint:2.5,sup:15}], nox:['Schattenmantel',{invis:2.5}],
+  karl:['Pulverfass',{nova:[3,900,0]}], bibi:['Honigtopf',{slow:[3.5,3],heal:.25}], mauri:['Bauhelm',{shield:1.2,ammo:3}],
+  vex:['Mondschein',{invis:1.5,heal:.3}], mimi:['Minengürtel',{mines:4}], waldo:['Brandung',{push:[3.5,14],nova:[3.5,300,0]}],
+  sanne:['Pflaster',{heal:.5}], toni:['Turbo',{sprint:3,shield:.5}], droehn:['Zugabe',{sup:40}],
+  dana:['Feuerring',{ring:[12,220],shield:.5}], kraken:['Tintenwolke',{invis:1,slow:[4,3]}], glut:['Hitzewelle',{field:[3,5,0,450],sprint:1}],
 };
+// Eigene Hypercharge pro Figur: Beschreibung, Start (on), bei jeder Ult (su), dauerhaft (leech, regen, reload, aura, fast)
+const HYPERS = {
+  nele:['Endlosnägel',{reload:3}], brocken:['Bergkoloss: Schockwelle und Heilung',{on:{heal:.5,nova:[3.5,600,1]}}],
+  pepper:['Brennender Körper',{aura:400}], tueftel:['Ult stellt ein Geschütz auf',{su:{turret:2500}}],
+  ulla:['Sturmflug: schnell, Ult stößt weg',{fast:1,su:{push:[4,14]}}], moos:['Selbstheilung',{regen:600}],
+  rocco:['Ult mit Wurfkreis',{su:{ring:[10,450]}}], zisch:['Ult betäubt ringsum',{su:{nova:[4,400,1]}}],
+  frosti:['Eiszeit: alle in der Nähe langsam',{on:{slow:[7,8]},su:{slow:[5,4]}}], hanne:['Ult zieht Gegner an',{su:{push:[6,-12]},fast:1}],
+  flitz:['Rasend: schnell und nachladen',{fast:1,reload:1.5}], nox:['Geist: unsichtbar und Lebensraub',{on:{invis:6},leech:.3}],
+  karl:['Ult mit Kugelhagel',{su:{ring:[14,500]}}], bibi:['Ult hinterlässt Heilfeld',{su:{field:[3,6,700,0]}}],
+  mauri:['Dauerschild zu Beginn, mehr Heilung',{on:{shield:4},regen:250}], vex:['Blutdurst',{leech:.6}],
+  mimi:['Minenteppich',{on:{mines:6},su:{mines:3}}], waldo:['Flutwelle stößt alle weg',{on:{push:[6,18],nova:[6,400,0]}}],
+  sanne:['Notarzt: heilt das Team',{on:{team:3000},regen:300}], toni:['Überholspur',{fast:1,aura:250}],
+  droehn:['Bassboost: Ult lädt sofort halb',{su:{sup:50},reload:1}], dana:['Feuerfeld bei jeder Ult',{su:{field:[3.5,6,0,600]}}],
+  kraken:['Fangarme ziehen heran',{on:{push:[7,-14],slow:[7,4]},leech:.2}], glut:['Inferno-Aura',{aura:600,on:{nova:[3,600,0]}}],
+};
+for (const k in HEROES) [HEROES[k].hdesc, HEROES[k].hfx] = HYPERS[k] || ['Mehr Schaden', {}];
 for (const k in HEROES) [HEROES[k].gname, HEROES[k].gfx] = GADGETS[k] || ['Energieschub', { ammo: 2 }];
 const MODES = {
   kristall:  { size: [27, 33], players: 6, teams: 2, time: 180 },
@@ -235,6 +251,7 @@ class Room {
     if (q.shield > 0) { this.events.push({ e: 'block', x: q.x, y: q.y }); return; }
     if (q.hyper > 0) amount *= 0.8;
     q.hp -= amount; q.lastHit = this.time;
+    if (by && by !== q && by.hyper > 0 && !by.dead) { const l = HEROES[by.hero]?.hfx.leech; if (l) by.hp = Math.min(by.maxhp, by.hp + amount * l); }
     this.events.push({ e: 'hit', x: q.x, y: q.y, v: Math.round(amount) });
     if (by && by !== q) by.sup = Math.min(100, by.sup + amount / 45);
     if (by && by !== q && by.hasHyp && !(by.hyper > 0)) by.hc = Math.min(100, (by.hc || 0) + amount / 200);
@@ -297,7 +314,7 @@ class Room {
     this.events.push({ e: isSuper ? 'super' : 'shoot', x: p.x, y: p.y, k: p.hero });
     const salvo = (n, gap, fn) => { for (let i = 0; i < n; i++) p.queue.push({ at: this.time + i * gap, fn: () => fn(i) }); };
     const fan = (n, step, o) => { for (let i = 0; i < n; i++) this.bullet(p, a + (i - (n - 1) / 2) * step, o); };
-    if (isSuper && p.hyper > 0) this.nova(p, 3, 500 * this.power(p), 0.4);
+    if (isSuper && p.hyper > 0 && HEROES[p.hero].hfx.su) this.effect(p, HEROES[p.hero].hfx.su);
     const dd = clamp(frac, 0.15, 1) * range, tx = p.x + Math.cos(a) * dd, ty = p.y + Math.sin(a) * dd;
     const lob = (x, y, dmg, rad, extra) => this.bombs.push(Object.assign({ owner: p, team: p.team, sx: p.x, sy: p.y, tx: x, ty: y, t: 0, dur: 0.8, dmg: dmg * this.power(p), rad }, extra));
     const zone = (r, t, heal, dps) => this.zones.push({ owner: p, team: p.team, x: tx, y: ty, r, t, heal, dps: dps * this.power(p) });
@@ -362,11 +379,16 @@ class Room {
     if (p.dead || this.intro > 0 || !p.hasHyp || p.hc < 100) return;
     p.hc = 0; p.hyper = 12;
     this.events.push({ e: 'super', x: p.x, y: p.y, k: p.hero });
+    const on = HEROES[p.hero].hfx.on; if (on) this.effect(p, on);
   }
   gadget(p) {
     if (p.dead || this.intro > 0 || (p.conn && !p.hasGad) || this.time - (p.lastGadget ?? -99) < 20) return;
     p.lastGadget = this.time; p.gfx = 3;
-    const g = HEROES[p.hero].gfx;
+    this.effect(p, HEROES[p.hero].gfx);
+    this.events.push({ e: 'gadget', x: p.x, y: p.y });
+  }
+  effect(p, g) {
+    const near = r => this.enemies(p.team).filter(q => dist(p, q) < r && !q.leap);
     if (g.sprint) p.sprint = g.sprint * 2;
     if (g.invis) p.invis = g.invis * 2;
     if (g.heal) p.hp = Math.min(p.maxhp, p.hp + p.maxhp * g.heal);
@@ -374,7 +396,13 @@ class Room {
     if (g.sup) p.sup = Math.min(100, p.sup + g.sup);
     if (g.nova) this.nova(p, g.nova[0], g.nova[1] * this.power(p), g.nova[2]);
     if (g.shield) p.shield = g.shield * 2;
-    this.events.push({ e: 'gadget', x: p.x, y: p.y });
+    if (g.ring) for (let i = 0; i < g.ring[0]; i++) this.bullet(p, i * Math.PI * 2 / g.ring[0], { dmg: g.ring[1], range: 5, speed: 11, size: 0.25 });
+    if (g.field) this.zones.push({ owner: p, team: p.team, x: p.x, y: p.y, r: g.field[0], t: g.field[1], heal: g.field[2], dps: g.field[3] * this.power(p) });
+    if (g.mines) for (let i = 0; i < g.mines; i++) this.mines.push({ owner: p, team: p.team, x: p.x + Math.cos(i * Math.PI * 2 / g.mines) * 1.5, y: p.y + Math.sin(i * Math.PI * 2 / g.mines) * 1.5, arm: 0.8, t: 25, dmg: 900 * this.power(p) });
+    if (g.turret) { this.turrets = this.turrets.filter(t => t.owner !== p); this.turrets.push({ id: nextId++, owner: p, team: p.team, x: p.x, y: p.y, hp: g.turret, cd: 0.5, fly: false }); }
+    if (g.slow) for (const q of near(g.slow[0])) q.slow = g.slow[1];
+    if (g.push) for (const q of near(g.push[0])) { const d = dist(p, q) || 1; q.kx = (q.x - p.x) / d * g.push[1]; q.ky = (q.y - p.y) / d * g.push[1]; }
+    if (g.team) for (const q of this.players) if (!q.dead && q.team === p.team) { q.hp = Math.min(q.maxhp, q.hp + g.team); this.events.push({ e: 'heal', x: q.x, y: q.y, v: g.team }); }
   }
   autoAim(p) {
     let best = null, bd = 1e9;
@@ -487,10 +515,17 @@ class Room {
       else if (p.big) this.bossBot(p);
       else if (p.mini) this.miniBot(p);
       else if (!p.conn) this.bot(p);
-      if (this.mode === 'training' && p.conn && !(p.hyper > 0)) p.hc = 100;
       else if (p.input) { p.mx = p.input.x; p.my = p.input.y; }
+      if (this.mode === 'training' && p.conn && !(p.hyper > 0)) p.hc = 100;
       p.hyper = Math.max(0, (p.hyper || 0) - dt); p.cd -= dt; p.shield = Math.max(0, p.shield - dt); p.slow = Math.max(0, p.slow - dt); p.sprint = Math.max(0, p.sprint - dt);
       p.gfx = Math.max(0, (p.gfx || 0) - dt);
+      if (p.hyper > 0) {
+        const h = HEROES[p.hero].hfx;
+        if (h.fast) p.sprint = Math.max(p.sprint, 0.2);
+        if (h.regen) p.hp = Math.min(p.maxhp, p.hp + h.regen * dt);
+        if (h.reload) p.ammo = Math.min(3, p.ammo + h.reload * dt);
+        if (h.aura) for (const q of this.enemies(p.team)) if (dist(p, q) < 2.5 && !q.leap && q.shield <= 0) { q.hp -= h.aura * dt; q.lastHit = this.time; if (q.hp <= 0) this.kill(q, p); }
+      }
       p.stun = Math.max(0, p.stun - dt); p.invis = Math.max(0, p.invis - dt);
       if (p.dot) {
         p.hp -= p.dot.dps * dt; p.dot.t -= dt; p.lastHit = this.time;
