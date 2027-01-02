@@ -384,6 +384,12 @@ function gadText(g) {
   if (g.ammo) t.push(`+${g.ammo} ${ar ? 'ذخيرة' : 'Munition'}`);
   if (g.sup) t.push(`+${g.sup}% Super`);
   if (g.invis) t.push(ar ? 'اختفاء' : 'Unsichtbar');
+  if (g.ring) t.push(ar ? 'طلقات دائرية' : 'Schüsse ringsum');
+  if (g.field) t.push(g.field[2] ? (ar ? 'منطقة علاج' : 'Heilfeld') : (ar ? 'منطقة نار' : 'Feuerfeld'));
+  if (g.mines) t.push(ar ? 'ألغام' : 'Minen');
+  if (g.turret) t.push(ar ? 'مدفع' : 'Geschütz');
+  if (g.slow) t.push(ar ? 'إبطاء' : 'Gegner langsam');
+  if (g.push) t.push(g.push[1] > 0 ? (ar ? 'دفع' : 'Wegstoßen') : (ar ? 'سحب' : 'Heranziehen'));
   if (g.nova) t.push(ar ? 'انفجار' : 'Explosion um dich');
   return t.join(' + ');
 }
@@ -510,7 +516,7 @@ function brawlers() {
     if (!own.g) btn(`✚ ${h.gname} 200 🪙`, buy(200, () => { own.g = 1; P2P.update(); }));
     if (!own.h) btn('⚡ Hypercharge 500 🪙', buy(500, () => { own.h = 1; P2P.update(); }));
     const e = document.createElement('p');
-    e.textContent = `✚ ${h.gname}: ${gadText(h.gfx)}${own.g ? ' ✔' : ''} · ⚡ Hypercharge ${own.h ? (own.l < 10 ? '✔ 🔒 ' + tr('level') + ' 10' : '✔') : '500 🪙'}`;
+    e.textContent = `✚ ${h.gname}: ${gadText(h.gfx)}${own.g ? ' ✔' : ''} · ⚡ Hypercharge${L() ? '' : ': ' + h.hdesc} ${own.h ? (own.l < 10 ? '✔ 🔒 ' + tr('level') + ' 10' : '✔') : '500 🪙'}`;
     d.insertBefore(e, d.lastChild);
   } else if (P2P.S.role) btn(tr('select'), () => { hero = look; show('menu'); menuStats(); P2P.update(); });
   if (!own) btn(`${tr('buy')} ${h.price} 🪙`, buy(h.price, () => P.b[look] = { t: 0, l: 1 }));
